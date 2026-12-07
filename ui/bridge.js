@@ -19,7 +19,7 @@ async function makeNative() {
 function defaultParams() {
   return {
     input: { gainDb: 4 },
-    gate: { on: true, thresholdDb: -52, rangeDb: -25, attackMs: 2, holdMs: 80, releaseMs: 150 },
+    gate: { on: true, thresholdDb: -52, rangeDb: 25, attackMs: 2, holdMs: 80, releaseMs: 150 },
     denoise: { on: true, amount: 0.8, spectralReductionDb: 18 },
     deplosive: { on: true, thresholdDb: -30 },
     eq: { on: true, hpfHz: 90, lowShelf: { freq: 150, gainDb: 0 },

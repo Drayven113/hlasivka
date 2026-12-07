@@ -316,7 +316,10 @@ CalibrationResult Calibrator::compute() {
   if (haveFloor) {
     m.noiseFloorDb = floorDb;
     p.gate.on = true;
-    p.gate.thresholdDb = std::clamp(floorDb + gain + 8.0f, -80.0f, -30.0f);
+    p.gate.thresholdDb = floorDb + gain + 8.0f;
+    // Never let the gate sit within 15 dB of the median speech level: soft syllables must pass on noisy mics.
+    if (m.speechRmsDb > kNone) p.gate.thresholdDb = std::min(p.gate.thresholdDb, m.speechRmsDb + gain - 15.0f);
+    p.gate.thresholdDb = std::clamp(p.gate.thresholdDb, -80.0f, -30.0f);
     p.gate.rangeDb = 25.0f;
     if (m.speechRmsDb > kNone) {
       m.snrDb = m.speechRmsDb - floorDb;

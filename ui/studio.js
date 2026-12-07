@@ -108,11 +108,11 @@ const B = (title, key, main, detail = [], info) => ({ title, key, main, detail, 
 const F = (label, path, min, max, step, format, log) => ({ label, path, min, max, step, format, log });
 const BLOCKS = [
   B('Vstup', null, F('Zesílení', 'input.gainDb', -24, 24, 0.5, fmt.db), [], (m) => ['meter', m.inputPeakDb]),
-  B('Gate', 'gate', F('Práh', 'gate.thresholdDb', -80, -20, 0.5, fmt.db), [F('Útlum', 'gate.rangeDb', -60, 0, 1, fmt.db), F('Náběh', 'gate.attackMs', 0.1, 50, 0.1, fmt.ms, true), F('Držení', 'gate.holdMs', 0, 500, 5, fmt.ms), F('Doznění', 'gate.releaseMs', 10, 1000, 5, fmt.ms, true)], (m) => ['led', m.gateOpen, m.gateOpen ? 'Otevřeno' : 'Zavřeno']),
+  B('Gate', 'gate', F('Práh', 'gate.thresholdDb', -80, -20, 0.5, fmt.db), [F('Útlum', 'gate.rangeDb', 0, 60, 1, (v) => fmt.db(-v)), F('Náběh', 'gate.attackMs', 0.1, 50, 0.1, fmt.ms, true), F('Držení', 'gate.holdMs', 0, 500, 5, fmt.ms), F('Doznění', 'gate.releaseMs', 10, 1000, 5, fmt.ms, true)], (m) => ['led', m.gateOpen, m.gateOpen ? 'Otevřeno' : 'Zavřeno']),
   B('Odšumění', 'denoise', F('Síla', 'denoise.amount', 0, 1, 0.01, fmt.pct), [F('Potlačení stálého šumu', 'denoise.spectralReductionDb', 0, 30, 0.5, fmt.db)], (m) => ['text', 'Hlas ' + Math.round(m.denoiseVad * 100) + ' %']),
   B('De-plosive', 'deplosive', F('Citlivost (práh)', 'deplosive.thresholdDb', -50, -10, 0.5, fmt.db)),
   B('Ekvalizér', 'eq', F('Dolní propust (HPF)', 'eq.hpfHz', 20, 300, 1, (v) => (v < 25 ? 'Vyp.' : fmt.hz(v)), true), 'eq'),
-  B('De-esser', 'deesser', F('Práh', 'deesser.thresholdDb', -60, 0, 0.5, fmt.db), [F('Frekvence', 'deesser.freqHz', 2000, 12000, 10, fmt.hz, true), F('Max. útlum', 'deesser.maxReductionDb', 0, 20, 0.5, fmt.db)], (m) => ['gr', m.deesserReductionDb, 12]),
+  B('De-esser', 'deesser', F('Práh', 'deesser.thresholdDb', -60, 0, 0.5, fmt.db), [F('Frekvence', 'deesser.freqHz', 3000, 10000, 10, fmt.hz, true), F('Max. útlum', 'deesser.maxReductionDb', 0, 20, 0.5, fmt.db)], (m) => ['gr', m.deesserReductionDb, 12]),
   B('Kompresor', 'comp', F('Práh', 'comp.thresholdDb', -60, 0, 0.5, fmt.db), [F('Poměr', 'comp.ratio', 1, 20, 0.1, (v) => fmt.num(v) + ' : 1', true), F('Koleno', 'comp.kneeDb', 0, 24, 0.5, fmt.db), F('Náběh', 'comp.attackMs', 0.1, 100, 0.1, fmt.ms, true), F('Doznění', 'comp.releaseMs', 10, 1000, 5, fmt.ms, true), F('Doplnění zisku', 'comp.makeupDb', 0, 24, 0.5, fmt.db)], (m) => ['gr', m.compGainReductionDb, 15]),
   B('Saturace', 'saturation', F('Buzení', 'saturation.driveDb', 0, 24, 0.5, fmt.db), [F('Mix', 'saturation.mix', 0, 1, 0.01, fmt.pct)]),
   B('Efekty', 'fx', null),
