@@ -69,8 +69,8 @@ void SpectralNoiseReducer::fft(float* re, float* im, bool inverse) const {
   }
 }
 
-bool SpectralNoiseReducer::learnProfile(const float* noise, size_t n) {
-  if (!prepared_ || n < static_cast<size_t>(kFft)) return false;
+std::vector<float> SpectralNoiseReducer::measureProfile(const float* noise, size_t n) const {
+  if (!prepared_ || n < static_cast<size_t>(kFft)) return {};
   std::vector<float> re(kFft), im(kFft), mean(kBins, 0.0f);
   int frames = 0;
   for (size_t s = 0; s + kFft <= n; s += kHop, ++frames) {
@@ -79,8 +79,10 @@ bool SpectralNoiseReducer::learnProfile(const float* noise, size_t n) {
     for (int k = 0; k < kBins; ++k) mean[k] += re[k] * re[k] + im[k] * im[k];
   }
   for (auto& m : mean) m /= static_cast<float>(frames);
-  return setProfile(mean);
+  return mean;
 }
+
+bool SpectralNoiseReducer::learnProfile(const float* noise, size_t n) { return setProfile(measureProfile(noise, n)); }
 
 bool SpectralNoiseReducer::setProfile(const std::vector<float>& binPower) {
   if (!prepared_ || binPower.size() != static_cast<size_t>(kBins)) return false;

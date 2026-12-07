@@ -119,7 +119,7 @@ struct ChainParams {
     bool operator==(const Output&) const = default;
   } output;
   struct Macro {  // informational; calibration uses them
-    float shape = 0.5f, intensity = 0.5f;
+    float shape = 0.7f, intensity = 0.5f;
     bool operator==(const Macro&) const = default;
   } macro;
   bool operator==(const ChainParams&) const = default;

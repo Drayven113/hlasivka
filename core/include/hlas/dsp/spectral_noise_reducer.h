@@ -26,6 +26,8 @@ class SpectralNoiseReducer {
   // Control thread (may allocate). Profile = mean noise power per bin (kBins values), in this class's units.
   // learnProfile() needs >= kFft samples of noise-only audio and returns false otherwise.
   bool learnProfile(const float* noise, size_t n);
+  // The profile learnProfile() would set, without setting it (empty if unprepared or too short).
+  std::vector<float> measureProfile(const float* noise, size_t n) const;
   bool setProfile(const std::vector<float>& binPower);
   void clearProfile() { clearRequested_.store(true, std::memory_order_release); }
   bool hasProfile() const { return hasProfile_; }
