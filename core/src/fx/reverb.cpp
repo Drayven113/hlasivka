@@ -6,8 +6,7 @@
 namespace hlas {
 namespace {
 constexpr int kBase48[8] = {1087, 1283, 1427, 1597, 1759, 1933, 2083, 2269};  // ~22..47 ms at 48 kHz, mutually near-coprime
-constexpr float kTapA[8] = {1, -1, 1, 1, -1, 1, -1, -1};
-constexpr float kTapB[8] = {1, 1, -1, 1, 1, -1, -1, 1};
+constexpr float kTap[8] = {1, -1, 1, 1, -1, 1, -1, -1};  // one signed tap over ALL lines (no cancellation)
 float typeScale(ReverbType t) { return t == ReverbType::Hall ? 1.6f : t == ReverbType::Plate ? 0.6f : 0.9f; }
 constexpr float kMaxScale = 1.6f;
 }  // namespace
@@ -57,9 +56,10 @@ void Reverb::setParams(const EffectsParams::Reverb& p) {
 void Reverb::process(float* d, int n) {
   const float target = p_.on ? p_.mix : 0.0f;
   if (mixCur_ <= 0.0f && target <= 0.0f) {
-    if (laidOut_ && lp_[0] != 0.0f) reset();  // tail finished: clear so the next activation starts clean
+    if (dirty_) { reset(); dirty_ = false; }  // tail finished: clear so the next activation starts clean
     return;
   }
+  dirty_ = true;
   for (int s = 0; s < n; ++s) {
     mixCur_ = mixCur_ < target ? std::min(target, mixCur_ + mixStep_) : std::max(target, mixCur_ - mixStep_);
     const float dry = d[s];
@@ -70,20 +70,20 @@ void Reverb::process(float* d, int n) {
     const float x = pre_[static_cast<size_t>(rp)] * 0.5f;
     if (++prePos_ == static_cast<int>(pre_.size())) prePos_ = 0;
 
-    float y[kLines], f[kLines], sum = 0.0f, oa = 0.0f, ob = 0.0f;
+    float y[kLines], f[kLines], sum = 0.0f, oa = 0.0f;
     for (int i = 0; i < kLines; ++i) {
       y[i] = line_[i][static_cast<size_t>(pos_[i])];
       lp_[i] = (1.0f - damp_) * y[i] + damp_ * lp_[i];
       f[i] = g_[i] * lp_[i];
       sum += f[i];
-      oa += kTapA[i] * y[i]; ob += kTapB[i] * y[i];
+      oa += kTap[i] * y[i];
     }
     const float h = sum * 0.25f;  // Householder: I - (2/N) 1 1^T
     for (int i = 0; i < kLines; ++i) {
       line_[i][static_cast<size_t>(pos_[i])] = f[i] - h + x * (i & 1 ? -1.0f : 1.0f);
       if (++pos_[i] >= len_[i]) pos_[i] = 0;
     }
-    const float wet = lp8_.processSample((oa + ob) * 0.18f);
+    const float wet = lp8_.processSample(oa * 0.35f);
     d[s] = dry + mixCur_ * (wet - dry);
   }
   if (!std::isfinite(lp_[0])) reset();  // belt and braces

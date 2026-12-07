@@ -27,7 +27,7 @@ class Autotune {
   double sr_ = 48000.0;
   bool voiced_ = false, hasTarget_ = false;
   float detMidi_ = 0.0f, corr_ = 0.0f;
-  int target_ = 0;
+  int target_ = 0, unvoicedSamples_ = 0;
 };
 
 }  // namespace hlas

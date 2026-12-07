@@ -135,13 +135,14 @@ TEST(pitch_shifter_inactive_is_exact_delay_and_toggle_keeps_latency) {
 TEST(pitch_shifter_plus_12_semitones_gives_440) {
   PitchShifter ps;
   ps.prepare(kSr, 480);
-  ps.setTransposeSemitones(12.0f);
-  auto s = sine(220.0, 0.5, 96000);
+  auto s = sine(220.0, 0.5, 144000);
   std::vector<float> o(s.size());
-  for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true, true);
-  CHECK_NEAR(medianHz(o, 1.2, 1.9), 440.0, 5.0);
-  ps.reset();
-  ps.setTransposeSemitones(-12.0f);
-  for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true, true);
-  CHECK_NEAR(medianHz(o, 1.2, 1.9), 110.0, 3.0);
+  for (float st : {12.0f, -12.0f}) {
+    ps.reset();
+    ps.setTransposeSemitones(st);
+    for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true, true);
+    // median of the detector frames over a long steady window (1.0 .. 2.9 s)
+    const double hz = medianHz(o, 1.0, 2.9);
+    CHECK_NEAR(hz, st > 0 ? 440.0 : 110.0, st > 0 ? 5.0 : 3.0);
+  }
 }

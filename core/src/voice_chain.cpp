@@ -177,7 +177,8 @@ void VoiceChain::processChunk(float* d, int n) {
   // A/B bypass: delay-compensated dry signal, crossfaded. When the chain latency changes (effects toggled) the
   // dry delay moves to the new value through a 10 ms crossfade between the old and new taps.
   const int lat = std::min(latencySamples(), dryMask_);
-  if (lat != delayNew_) { delayOld_ = delayNew_; delayNew_ = lat; delayMix_ = 0.0f; }
+  if (lat != delayNew_ && delayMix_ >= 1.0f) {  // a change during an unfinished crossfade waits for it to end
+    delayOld_ = delayNew_; delayNew_ = lat; delayMix_ = 0.0f; }
   const float target = bypass_.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
   if (bypassMix_ != 0.0f || target != 0.0f) {
     float m = bypassMix_, dm = delayMix_;

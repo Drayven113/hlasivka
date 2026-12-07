@@ -17,7 +17,7 @@ void Autotune::prepare(double sampleRate) {
 
 void Autotune::reset() {
   det_.reset();
-  voiced_ = false; detMidi_ = 0.0f; corr_ = 0.0f; target_ = 0; hasTarget_ = false;
+  voiced_ = false; detMidi_ = 0.0f; corr_ = 0.0f; target_ = 0; hasTarget_ = false; unvoicedSamples_ = 0;
 }
 
 void Autotune::analyze(const float* in, int n) {
@@ -26,6 +26,7 @@ void Autotune::analyze(const float* in, int n) {
   voiced_ = r.valid;
   float desired = 0.0f, coef;
   if (r.valid) {
+    unvoicedSamples_ = 0;
     const double m = hzToMidi(r.hz);
     detMidi_ = static_cast<float>(m);
     const int nearest = nearestScaleNote(m, p_.key, p_.scale);
@@ -40,6 +41,8 @@ void Autotune::analyze(const float* in, int n) {
     coef = p_.retuneMs <= 0.0f ? 0.0f : std::exp(-static_cast<float>(n / (sr_ * 0.001 * p_.retuneMs)));
   } else {
     detMidi_ = 0.0f;
+    unvoicedSamples_ = std::min(unvoicedSamples_ + n, 1 << 30);
+    if (unvoicedSamples_ > static_cast<int>(0.1 * sr_)) hasTarget_ = false;  // new phrase: snap to the nearest note
     coef = std::exp(-static_cast<float>(n / (sr_ * 0.03)));
   }
   corr_ = desired + coef * (corr_ - desired);

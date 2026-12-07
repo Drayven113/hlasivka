@@ -74,13 +74,12 @@ void EffectsRack::processChunk(float* d, int n) {
   {  // always called: idle voices cost nothing, switched-off voices fade out
     float tr[2] = {0.0f, 0.0f};
     if (autotune_.voiced()) {
-      // voice = interval scale-steps above the (hysteresis-stable) target note; relative to the detected pitch
-      // when autotune corrects the lead voice too, else relative to the sung pitch
+      // voice = interval scale-steps above the (hysteresis-stable) target note
       const int base = autotune_.targetMidi();
       for (int v = 0; v < 2; ++v) {
         const int step = stepInScale(base, e.autotune.key, e.autotune.scale, e.harmonizer.voices[v].interval);
-        tr[v] = pitchSt + static_cast<float>(step - base) +
-                (e.autotune.on ? static_cast<float>(base) - autotune_.detectedMidi() : 0.0f);
+        // relative to the lead's actual output pitch (smoothed, amount-scaled correction when autotune is on)
+        tr[v] = pitchSt + static_cast<float>(step - base) + (e.autotune.on ? autotune_.correctionSemitones() : 0.0f);
       }
     }
     harmonizer_.process(in_.data(), d, n, e.harmonizer, tr, autotune_.voiced());

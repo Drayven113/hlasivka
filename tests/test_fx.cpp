@@ -163,6 +163,31 @@ TEST(reverb_decays_50db_within_1_5x_size_all_types) {
   }
 }
 
+TEST(reverb_every_fdn_line_reaches_the_output) {
+  // Room type: line lengths = lround(base * 0.9 * sr / 48000) | 1. Before any line has recirculated (< 2 x the
+  // shortest line) the output holds only the first arrivals of the lines: one click per line, at its length.
+  const int base[8] = {1087, 1283, 1427, 1597, 1759, 1933, 2083, 2269};
+  Reverb rv;
+  rv.prepare(kSr, 480);
+  EffectsParams::Reverb p;
+  p.on = true; p.type = ReverbType::Room; p.mix = 1.0f; p.preDelayMs = 0.0f; p.sizeS = 2.0f;
+  rv.setParams(p);
+  const int t0 = 3000;  // let the 50 ms mix ramp finish first
+  std::vector<float> x(t0 + 4000, 0.0f);
+  x[t0] = 1.0f;
+  for (int i = 0; i < t0 + 4000; i += 480) rv.process(x.data() + i, std::min(480, t0 + 4000 - i));
+  const int firstRepeat = 2 * ((int(std::lround(base[0] * 0.9)) | 1));
+  int found = 0;
+  for (int i = 0; i < 8; ++i) {
+    const int len = int(std::lround(base[i] * 0.9)) | 1;
+    if (len + 30 >= firstRepeat) continue;  // later lines overlap recirculated energy: skip
+    ++found;
+    CHECK(peak(x, t0 + len - 1, t0 + len + 30) > 0.02);
+  }
+  CHECK(found >= 7);
+  CHECK(peak(x, t0 + 1, t0 + int(std::lround(base[0] * 0.9)) - 2) < 1e-6);  // nothing before the first line
+}
+
 TEST(reverb_off_is_transparent_and_switching_off_fades_tail) {
   Reverb rv;
   rv.prepare(kSr, 480);
@@ -262,10 +287,9 @@ TEST(chain_toggling_pitch_effect_has_no_clicks) {
       c.process(x.data() + i, 480);
     }
     CHECK(finiteAll(x));
-    // a 200 Hz sine at 0.3 moves at most 0.3 * 2pi * 200 / 48000 = 0.008 per sample; allow a 4x margin for the
-    // 10 ms delay crossfades (comb of the shifted/unshifted copies, +-1 semitone detune)
+    // a 200 Hz sine at 0.3 moves at most 0.3 * 2pi * 200 / 48000 = 0.008 per sample
     double worst = 0;
     for (size_t i = 24000 + 1; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - x[i - 1]));
-    CHECK(worst < 0.1);
+    CHECK(worst < 0.012);  // measured 0.008 = the sine's own maximum slope
   }
 }

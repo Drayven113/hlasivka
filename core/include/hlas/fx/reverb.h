@@ -1,5 +1,5 @@
 // 8-line feedback delay network (Householder mixing), per-line damping, pre-delay, 200 Hz input high-pass and
-// 8 kHz output low-pass. Mono in/out (two decorrelated output taps are summed). No latency. The tail is kept
+// 8 kHz output low-pass. Mono in/out (one signed output tap over all 8 lines). No latency. The tail is kept
 // ringing out when switched off (mix ramps to 0 in 50 ms, then the network stops and is cleared).
 #pragma once
 #include <vector>
@@ -24,7 +24,7 @@ class Reverb {
   std::vector<float> line_[kLines], pre_;
   int len_[kLines] = {}, pos_[kLines] = {}, prePos_ = 0, preLen_ = 0;
   float g_[kLines] = {}, lp_[kLines] = {}, damp_ = 0.3f, mixCur_ = 0.0f, mixStep_ = 0.0f;
-  bool laidOut_ = false;
+  bool laidOut_ = false, dirty_ = false;
   ReverbType layoutType_ = ReverbType::Room;
   Biquad hp_, lp8_;
 };
