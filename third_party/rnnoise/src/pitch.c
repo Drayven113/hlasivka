@@ -32,6 +32,12 @@
 */
 
 #ifdef HAVE_CONFIG_H
+#ifdef _MSC_VER
+#include <malloc.h>
+#define alloca _alloca
+#else
+#include <alloca.h>
+#endif
 #include "config.h"
 #endif
 
@@ -294,9 +300,9 @@ void rnn_pitch_search(const opus_val16 *x_lp, opus_val16 *y,
    celt_assert(max_pitch>0);
    lag = len+max_pitch;
 
-   opus_val16 x_lp4[len>>2];
-   opus_val16 y_lp4[lag>>2];
-   opus_val32 xcorr[max_pitch>>1];
+   opus_val16 *x_lp4 = (opus_val16*)alloca(sizeof(opus_val16)*(len>>2));  /* MSVC has no VLAs */
+   opus_val16 *y_lp4 = (opus_val16*)alloca(sizeof(opus_val16)*(lag>>2));  /* MSVC has no VLAs */
+   opus_val32 *xcorr = (opus_val32*)alloca(sizeof(opus_val32)*(max_pitch>>1));  /* MSVC has no VLAs */
 
    /* Downsample by 2 again */
    for (j=0;j<len>>2;j++)
@@ -440,7 +446,7 @@ opus_val16 rnn_remove_doubling(opus_val16 *x, int maxperiod, int minperiod,
       *T0_=maxperiod-1;
 
    T = T0 = *T0_;
-   opus_val32 yy_lookup[maxperiod+1];
+   opus_val32 *yy_lookup = (opus_val32*)alloca(sizeof(opus_val32)*(maxperiod+1));  /* MSVC has no VLAs */
    dual_inner_prod(x, x, x-T0, N, &xx, &xy);
    yy_lookup[0] = xx;
    yy=xx;

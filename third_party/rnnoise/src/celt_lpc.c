@@ -26,6 +26,12 @@
 */
 
 #ifdef HAVE_CONFIG_H
+#ifdef _MSC_VER
+#include <malloc.h>
+#define alloca _alloca
+#else
+#include <alloca.h>
+#endif
 #include "config.h"
 #endif
 
@@ -101,7 +107,7 @@ int rnn_autocorr(
    int fastN=n-lag;
    int shift;
    const opus_val16 *xptr;
-   opus_val16 xx[n];
+   opus_val16 *xx = (opus_val16*)alloca(sizeof(opus_val16)*(n));  /* MSVC has no VLAs */
    celt_assert(n>0);
    celt_assert(overlap>=0);
    if (overlap == 0)
