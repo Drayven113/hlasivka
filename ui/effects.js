@@ -1,12 +1,14 @@
 import { store, live } from './app.js';
 import { h, fmt, fader, toggle, select, NOTE } from './widgets.js';
+import { ico } from './icons.js';
 
 const E = () => store.params.effects;
 const ed = (fn) => store.edit((p) => fn(p.effects));
 
 function card(title, sub, onKey, ...body) {
+  const icn = { Autotune: ['music-2', 'var(--teal)'], 'Ladění a formant': ['audio-waveform', 'var(--violet)'], Harmonizér: ['layers-plus', 'var(--blue)'], Dozvuk: ['radio', 'var(--orange)'], 'Hlasové efekty': ['sparkles', 'var(--rose)'] }[title] || ['sparkles', 'var(--blue)'];
   const sw = onKey ? toggle({ label: title + ' zapnuto', checked: onKey(), onChange: (v) => ed((e) => { onKey(e, v); }) }) : null;
-  const c = h('article', { class: 'card stack' }, h('div', { class: 'cardhead' }, h('div', {}, h('h2', {}, title), h('p', { class: 'muted', style: 'font-size:13px;margin-top:4px' }, sub)), sw), ...body);
+  const c = h('article', { class: 'card stack' }, h('div', { class: 'cardhead' }, h('div', { style: '--c:' + icn[1] }, h('span', { class: 'ic', style: 'margin-bottom:10px', html: ico(icn[0], 20) }), h('h2', {}, title), h('p', { class: 'muted', style: 'font-size:13px;margin-top:4px' }, sub)), sw), ...body);
   if (sw) store.on(() => { sw.set(onKey()); c.style.opacity = onKey() ? 1 : 0.7; });
   return c;
 }

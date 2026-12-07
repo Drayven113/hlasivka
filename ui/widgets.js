@@ -11,7 +11,11 @@ export function h(tag, attrs = {}, ...kids) {
     else if (k === 'html') e.innerHTML = v;
     else e.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat()) {
+    if (k == null || k === false) continue;
+    if (typeof k === 'string' && k.startsWith('<svg')) e.insertAdjacentHTML('beforeend', k);  // icons from icons.js
+    else e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  }
   return e;
 }
 
@@ -126,3 +130,53 @@ export const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'B', 
 export const noteName = (midi) => NOTE[((Math.round(midi) % 12) + 12) % 12] + (Math.floor(Math.round(midi) / 12) - 1);
 
 export const icon = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
+
+// Knob: cushioned white cap with a coloured value arc (270° sweep). Drag up/down (shift = fine), wheel, arrow keys,
+// Home/End; double-click resets. role=slider for screen readers.
+export function knob({ label, min, max, step = 0.1, value, def = value, format = (v) => fmt.num(v), onInput, size = 104, colour = 'var(--orange)', log = false }) {
+  const toPos = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
+  const fromPos = (p) => (log ? min * (max / min) ** p : min + p * (max - min));
+  const R = size / 2, r = R - 14, cx = R, cy = R, a0 = 135, sweep = 270;
+  const pt = (deg, rad) => [cx + rad * Math.cos((deg * Math.PI) / 180), cy + rad * Math.sin((deg * Math.PI) / 180)];
+  const arcD = (p) => {
+    const a1 = a0 + Math.max(0.001, p) * sweep, [x0, y0] = pt(a0, r + 7), [x1, y1] = pt(a1, r + 7);
+    return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r + 7} ${r + 7} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  };
+  let ticks = '';
+  for (let i = 0; i <= 26; i++) { const a = a0 + (i / 26) * sweep, [x0, y0] = pt(a, R - 2), [x1, y1] = pt(a, R - (i % 13 ? 5 : 8)); ticks += `<line class="tick" x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"/>`; }
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.innerHTML = `${ticks}<path class="track" d="${arcD(1)}"/><path class="arc" d=""/><circle class="cap" cx="${cx}" cy="${cy}" r="${r}"/><circle class="dot" r="${Math.max(3, size / 26)}"/>`;
+  const arc = svg.querySelector('.arc'), dot = svg.querySelector('.dot');
+  const val = h('div', { class: 'val' }), lab = h('div', { class: 'lab' }, label);
+  const el = h('div', { class: 'knob', role: 'slider', tabindex: 0, 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max, style: '--c:' + colour }, svg, val, lab);
+  let cur = value;
+  const set = (v, fire) => {
+    v = Math.min(max, Math.max(min, v));
+    if (!log) v = Math.round(v / step) * step;
+    cur = v;
+    const p = Math.min(1, Math.max(0, toPos(v)));
+    arc.setAttribute('d', arcD(p));
+    const [dx, dy] = pt(a0 + p * sweep, r - 12);
+    dot.setAttribute('cx', dx.toFixed(2)); dot.setAttribute('cy', dy.toFixed(2));
+    val.textContent = format(v);
+    el.setAttribute('aria-valuenow', String(v)); el.setAttribute('aria-valuetext', format(v));
+    if (fire) onInput?.(v);
+  };
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, p: toPos(cur) }; el.setPointerCapture(e.pointerId); el.focus(); });
+  el.addEventListener('pointermove', (e) => { if (drag) set(fromPos(Math.min(1, Math.max(0, drag.p + ((drag.y - e.clientY) / 220) * (e.shiftKey ? 0.2 : 1)))), true); });
+  el.addEventListener('pointerup', () => { drag = null; });
+  el.addEventListener('dblclick', () => set(def, true));
+  el.addEventListener('wheel', (e) => { e.preventDefault(); set(fromPos(Math.min(1, Math.max(0, toPos(cur) - Math.sign(e.deltaY) * 0.02))), true); }, { passive: false });
+  el.addEventListener('keydown', (e) => {
+    const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    if (d) { e.preventDefault(); set(fromPos(Math.min(1, Math.max(0, toPos(cur) + d * (e.shiftKey ? 0.005 : 0.02)))), true); }
+    else if (e.key === 'Home') set(min, true); else if (e.key === 'End') set(max, true);
+  });
+  set(value, false);
+  el.setValue = (v) => { if (!drag) set(v, false); };
+  el.getValue = () => cur;
+  return el;
+}

@@ -1,5 +1,7 @@
 import { store, call, live, navigate } from './app.js';
-import { h, fmt, fader, toggle, meter, grMeter, fitCanvas, modal, toast, noteName } from './widgets.js';
+import { h, fmt, fader, knob, toggle, meter, grMeter, fitCanvas, modal, toast, noteName } from './widgets.js';
+import { ico } from './icons.js';
+import { sceneMeta } from './scenes.js';
 
 // ---------------------------------------------------------------- EQ math (RBJ, same as core) --------------------------
 const SR = 48000;
@@ -59,13 +61,13 @@ function eqEditor() {
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2 * dpr) { const y = yOf(Math.max(-G - 3, Math.min(G + 3, eqResponse(eq, fOf(x, w))))); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
     ctx.lineTo(w, H); ctx.lineTo(0, H); ctx.closePath();
-    ctx.fillStyle = 'rgba(15,165,149,.10)'; ctx.fill();
+    ctx.fillStyle = 'rgba(255,122,26,.10)'; ctx.fill();
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2 * dpr) { const y = yOf(Math.max(-G - 3, Math.min(G + 3, eqResponse(eq, fOf(x, w))))); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    ctx.strokeStyle = eq.on ? '#0fa595' : '#98a19d'; ctx.lineWidth = 2 * dpr; ctx.stroke();
+    ctx.strokeStyle = eq.on ? '#ff7a1a' : '#a0a7b4'; ctx.lineWidth = 2 * dpr; ctx.stroke();
     handles().forEach((p, i) => {
       const x = xOf(p.f, w), y = yOf(p.g), r = (i === hover || (drag && drag.i === i) ? 8 : 6) * dpr;
-      ctx.fillStyle = p.off ? '#cfd9d5' : i === 0 ? '#151816' : '#7c6cf2';
+      ctx.fillStyle = p.off ? '#d5dbe4' : i === 0 ? '#0f1115' : '#ff7a1a';
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * dpr;
       ctx.beginPath(); ctx.roundRect(x - r, y - r, 2 * r, 2 * r, 3 * dpr); ctx.fill(); ctx.stroke();
     });
@@ -104,20 +106,20 @@ function eqEditor() {
 
 // ---------------------------------------------------------------- blocks -----------------------------------------------
 // Each block: key in params (for .on), title, main fader, detail faders, live info.
-const B = (title, key, main, detail = [], info) => ({ title, key, main, detail, info });
+const B = (title, key, main, detail = [], info, icon = 'activity', c = 'var(--blue)') => ({ title, key, main, detail, info, icon, c });
 const F = (label, path, min, max, step, format, log) => ({ label, path, min, max, step, format, log });
 const BLOCKS = [
-  B('Vstup', null, F('Zesílení', 'input.gainDb', -24, 24, 0.5, fmt.db), [], (m) => ['meter', m.inputPeakDb]),
-  B('Gate', 'gate', F('Práh', 'gate.thresholdDb', -80, -20, 0.5, fmt.db), [F('Útlum', 'gate.rangeDb', 0, 60, 1, (v) => fmt.db(-v)), F('Náběh', 'gate.attackMs', 0.1, 50, 0.1, fmt.ms, true), F('Držení', 'gate.holdMs', 0, 500, 5, fmt.ms), F('Doznění', 'gate.releaseMs', 10, 1000, 5, fmt.ms, true)], (m) => ['led', m.gateOpen, m.gateOpen ? 'Otevřeno' : 'Zavřeno']),
-  B('Odšumění', 'denoise', F('Síla', 'denoise.amount', 0, 1, 0.01, fmt.pct), [F('Potlačení stálého šumu', 'denoise.spectralReductionDb', 0, 30, 0.5, fmt.db)], (m) => ['text', 'Hlas ' + Math.round(m.denoiseVad * 100) + ' %']),
-  B('De-plosive', 'deplosive', F('Citlivost (práh)', 'deplosive.thresholdDb', -50, -10, 0.5, fmt.db)),
-  B('Ekvalizér', 'eq', F('Dolní propust (HPF)', 'eq.hpfHz', 20, 300, 1, (v) => (v < 25 ? 'Vyp.' : fmt.hz(v)), true), 'eq'),
-  B('De-esser', 'deesser', F('Práh', 'deesser.thresholdDb', -60, 0, 0.5, fmt.db), [F('Frekvence', 'deesser.freqHz', 3000, 10000, 10, fmt.hz, true), F('Max. útlum', 'deesser.maxReductionDb', 0, 20, 0.5, fmt.db)], (m) => ['gr', m.deesserReductionDb, 12]),
-  B('Kompresor', 'comp', F('Práh', 'comp.thresholdDb', -60, 0, 0.5, fmt.db), [F('Poměr', 'comp.ratio', 1, 20, 0.1, (v) => fmt.num(v) + ' : 1', true), F('Koleno', 'comp.kneeDb', 0, 24, 0.5, fmt.db), F('Náběh', 'comp.attackMs', 0.1, 100, 0.1, fmt.ms, true), F('Doznění', 'comp.releaseMs', 10, 1000, 5, fmt.ms, true), F('Doplnění zisku', 'comp.makeupDb', 0, 24, 0.5, fmt.db)], (m) => ['gr', m.compGainReductionDb, 15]),
-  B('Saturace', 'saturation', F('Buzení', 'saturation.driveDb', 0, 24, 0.5, fmt.db), [F('Mix', 'saturation.mix', 0, 1, 0.01, fmt.pct)]),
-  B('Efekty', 'fx', null),
-  B('Limiter', 'limiter', F('Strop', 'limiter.ceilingDb', -12, 0, 0.1, fmt.db), [F('Doznění', 'limiter.releaseMs', 1, 500, 1, fmt.ms, true)], (m) => ['gr', m.limiterReductionDb, 6]),
-  B('Výstup', null, F('Hlasitost', 'output.gainDb', -24, 0, 0.5, fmt.db), [], (m) => ['text', fmt.num(m.outputShortTermLufs, 1) + ' LUFS']),
+  B('Vstup', null, F('Zesílení', 'input.gainDb', -24, 24, 0.5, fmt.db), [], (m) => ['meter', m.inputPeakDb], 'mic', 'var(--blue)'),
+  B('Gate', 'gate', F('Práh', 'gate.thresholdDb', -80, -20, 0.5, fmt.db), [F('Útlum', 'gate.rangeDb', 0, 60, 1, (v) => fmt.db(-v)), F('Náběh', 'gate.attackMs', 0.1, 50, 0.1, fmt.ms, true), F('Držení', 'gate.holdMs', 0, 500, 5, fmt.ms), F('Doznění', 'gate.releaseMs', 10, 1000, 5, fmt.ms, true)], (m) => ['led', m.gateOpen, m.gateOpen ? 'Otevřeno' : 'Zavřeno'], 'audio-waveform', 'var(--violet)'),
+  B('Odšumění', 'denoise', F('Síla', 'denoise.amount', 0, 1, 0.01, fmt.pct), [F('Potlačení stálého šumu', 'denoise.spectralReductionDb', 0, 30, 0.5, fmt.db)], (m) => ['text', 'Hlas ' + Math.round(m.denoiseVad * 100) + ' %'], 'sparkles', 'var(--teal)'),
+  B('De-plosive', 'deplosive', F('Citlivost (práh)', 'deplosive.thresholdDb', -50, -10, 0.5, fmt.db), [], null, 'audio-lines', 'var(--amber)'),
+  B('Ekvalizér', 'eq', F('Dolní propust (HPF)', 'eq.hpfHz', 20, 300, 1, (v) => (v < 25 ? 'Vyp.' : fmt.hz(v)), true), 'eq', null, 'sliders-horizontal', 'var(--orange)'),
+  B('De-esser', 'deesser', F('Práh', 'deesser.thresholdDb', -60, 0, 0.5, fmt.db), [F('Frekvence', 'deesser.freqHz', 3000, 10000, 10, fmt.hz, true), F('Max. útlum', 'deesser.maxReductionDb', 0, 20, 0.5, fmt.db)], (m) => ['gr', m.deesserReductionDb, 12], 'audio-waveform', 'var(--rose)'),
+  B('Kompresor', 'comp', F('Práh', 'comp.thresholdDb', -60, 0, 0.5, fmt.db), [F('Poměr', 'comp.ratio', 1, 20, 0.1, (v) => fmt.num(v) + ' : 1', true), F('Koleno', 'comp.kneeDb', 0, 24, 0.5, fmt.db), F('Náběh', 'comp.attackMs', 0.1, 100, 0.1, fmt.ms, true), F('Doznění', 'comp.releaseMs', 10, 1000, 5, fmt.ms, true), F('Doplnění zisku', 'comp.makeupDb', 0, 24, 0.5, fmt.db)], (m) => ['gr', m.compGainReductionDb, 15], 'activity', 'var(--sky)'),
+  B('Saturace', 'saturation', F('Buzení', 'saturation.driveDb', 0, 24, 0.5, fmt.db), [F('Mix', 'saturation.mix', 0, 1, 0.01, fmt.pct)], null, 'disc-3', 'var(--amber)'),
+  B('Efekty', 'fx', null, [], null, 'wand-sparkles', 'var(--violet)'),
+  B('Limiter', 'limiter', F('Strop', 'limiter.ceilingDb', -12, 0, 0.1, fmt.db), [F('Doznění', 'limiter.releaseMs', 1, 500, 1, fmt.ms, true)], (m) => ['gr', m.limiterReductionDb, 6], 'square', 'var(--ink)'),
+  B('Výstup', null, F('Hlasitost', 'output.gainDb', -24, 0, 0.5, fmt.db), [], (m) => ['text', fmt.num(m.outputShortTermLufs, 1) + ' LUFS'], 'headphones', 'var(--teal)'),
 ];
 const get = (path) => path.split('.').reduce((o, k) => o[k], store.params);
 const setPath = (path, v) => store.edit((p) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], p)[last] = v; });
@@ -132,14 +134,20 @@ function fxSummary() {
 function blockCard(b, idx) {
   const card = h('article', { class: 'blk' });
   const faders = [];
-  const mk = (f, big) => { const el = fader({ label: f.label, min: f.min, max: f.max, step: f.step, value: get(f.path), format: f.format, log: f.log, big, onInput: (v) => setPath(f.path, v) }); faders.push([el, f]); return el; };
+  const mk = (f, big) => {
+    const opts = { label: f.label, min: f.min, max: f.max, step: f.step, value: get(f.path), format: f.format, log: f.log, onInput: (v) => setPath(f.path, v) };
+    const el = big ? knob({ ...opts, colour: b.c, size: 104 }) : fader(opts);
+    faders.push([el, f]); return el;
+  };
   const sw = b.key && b.key !== 'fx' ? toggle({ label: b.title + ' zapnuto', checked: store.params[b.key].on, onChange: (v) => setPath(b.key + '.on', v) }) : null;
+  if (sw) sw.style.setProperty('--c', b.c);
   const info = h('div', { class: 'info' });
   let infoKind = null;
-  card.append(h('div', { class: 't' }, h('span', { class: 'n' }, String(idx + 1).padStart(2, '0')), h('h3', {}, b.title), sw));
+  card.style.setProperty('--c', b.c);
+  card.append(h('div', { class: 't' }, h('span', { class: 'ic', html: ico(b.icon, 18) }), h('h3', {}, b.title), sw));
   if (b.key === 'fx') {
     const sum = h('p', { class: 'muted', style: 'font-size:13px;min-height:40px' }, fxSummary());
-    card.append(sum, h('button', { class: 'btn small more', onclick: () => navigate('efekty') }, 'Otevřít efekty'));
+    card.append(h('div', { style: 'display:grid;place-items:center;min-height:120px', html: ico('wand-sparkles', 44, 'style="color:var(--violet);opacity:.35"') }), sum, h('button', { class: 'btn small more', onclick: () => navigate('efekty') }, 'Otevřít efekty'));
     store.on(() => { sum.textContent = fxSummary(); });
     return card;
   }
@@ -180,7 +188,7 @@ function blockCard(b, idx) {
     card.append(more);
   }
   store.on(() => {
-    faders.forEach(([el, f]) => { if (document.activeElement !== el.querySelector('input')) el.setValue(get(f.path)); });
+    faders.forEach(([el, f]) => { if (document.activeElement !== el && document.activeElement !== el.querySelector('input')) el.setValue(get(f.path)); });
     if (sw) { sw.set(store.params[b.key].on); card.classList.toggle('off', !store.params[b.key].on); }
   });
   return card;
@@ -193,7 +201,7 @@ function voicePrint() {
   const note = h('b', {}, '–'), lufs = h('b', { class: 'num' }, '–');
   const key = (col, t) => h('span', { class: 'k' }, h('i', { style: 'background:' + col }), t);
   const box = h('div', { class: 'print' }, c, h('div', { class: 'cap' }, h('h3', {}, 'Otisk hlasu'),
-    key('#7c6cf2', 'Syrový mikrofon'), key('#0fa595', 'Po úpravě'), h('span', { style: 'margin-left:auto' }, 'Tón ', note), h('span', {}, lufs)));
+    key('#7c5cff', 'Syrový mikrofon'), key('#10b3a3', 'Po úpravě'), h('span', { style: 'margin-left:auto' }, 'Tón ', note), h('span', {}, lufs)));
   const N = 420, hist = [];
   let last = { midi: 0 };
   live.subs.pitch.add((p) => { last = p; note.textContent = p.midi ? p.noteCs || noteName(p.midi) : '–'; });
@@ -213,13 +221,13 @@ function voicePrint() {
       hist.forEach((s, i) => ctx.lineTo(w - (hist.length - i) * dx, mid + sign * lv(s[key]) * amp));
       ctx.lineTo(w, mid); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
     };
-    ribbon('inL', 'rgba(124,108,242,.22)', 1);
-    ribbon('outL', 'rgba(15,165,149,.45)', -1);
+    ribbon('inL', 'rgba(124,92,255,.20)', 1);
+    ribbon('outL', 'rgba(16,179,163,.42)', -1);
     ctx.fillStyle = 'rgba(21,24,22,.12)'; ctx.fillRect(0, mid, w, dpr);
     hist.forEach((s, i) => { if (s.hot) { ctx.fillStyle = '#ef4444'; ctx.fillRect(w - (hist.length - i) * dx, mid - amp - 4 * dpr, Math.ceil(dx), 3 * dpr); } });
     // pitch line in the top band
     const top = 44 * dpr, bot = mid - amp - 10 * dpr, yOf = (m) => bot - ((m - 40) / 40) * (bot - top);
-    ctx.lineWidth = 2 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#151816';
+    ctx.lineWidth = 2 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#0f1115';
     ctx.beginPath(); let pen = false;
     hist.forEach((s, i) => { const x = w - (hist.length - i) * dx; if (!s.midi) { pen = false; return; } const y = yOf(Math.max(40, Math.min(80, s.midi))); pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; });
     ctx.stroke();
@@ -248,14 +256,36 @@ function sidePanel() {
   } }, 'Uložit jako…');
   return h('div', { class: 'card macro' },
     h('div', { class: 'stats', style: 'grid-template-columns:repeat(3,minmax(0,1fr))' }, ...items.map((i) => i[0])),
-    h('button', { class: 'btn primary', onclick: () => navigate('asistent') }, 'Spustit Asistenta'),
+    h('button', { class: 'btn primary', onclick: () => navigate('sceny') }, ico('plus', 18), 'Nová scéna'),
     h('div', { class: 'row' }, save, saveAs), dirty);
+}
+
+function sceneRow() {
+  const row = h('div', { class: 'scenes', role: 'list', 'aria-label': 'Scény' });
+  const paint = () => {
+    const s = store.state;
+    row.replaceChildren(...s.profiles.map((p) => {
+      const m = sceneMeta(p.kind, p.name);
+      return h('button', { class: 'scard', role: 'listitem', style: '--c:' + m.c, 'aria-current': String(p.id === s.currentId), onclick: async () => {
+        const r = await call('profiles.load', { id: p.id });
+        if (r.ok) { await store.refresh(); toast('info', 'Scéna „' + p.name + '“ je aktivní.'); }
+      } }, h('span', { class: 'ic', html: ico(m.icon, 22) }), h('b', {}, p.name), h('small', {}, p.id === s.currentId ? 'Aktivní' : p.hasNoiseProfile ? 'Kalibrovaná' : 'Výchozí'));
+    }), h('button', { class: 'scard add', onclick: () => { navigate('sceny'); } }, h('span', { class: 'ic', style: '--c:var(--blue)', html: ico('plus', 22) }), h('b', {}, 'Nová scéna'), h('small', {}, 'Test na míru')));
+  };
+  store.on((w) => { if (w === 'state') paint(); });
+  paint();
+  return row;
 }
 
 export default {
   mount(el) {
+    const hr = new Date().getHours();
+    const greet = hr < 5 ? 'Dobrou noc' : hr < 10 ? 'Dobré ráno' : hr < 18 ? 'Dobrý den' : 'Dobrý večer';
+    const sub = h('p', {}, '');
+    store.on(() => { sub.textContent = 'Aktivní scéna: ' + store.state.profile.name + '. ' + (store.state.vbcableDetected ? 'Ostatní tě slyší přes virtuální mikrofon.' : 'Virtuální mikrofon zatím chybí, návod je v Nastavení.'); });
     el.append(
-      h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Studio'), h('p', {}, 'Celý řetězec, kterým tvůj hlas prochází. Každý blok má hlavní ovladač, detail a živý měřák. Dvojklik na posuvník vrátí výchozí hodnotu.'))),
+      h('div', { class: 'head' }, h('div', {}, h('h1', {}, greet), sub)),
+      sceneRow(),
       h('div', { class: 'hero' }, voicePrint(), sidePanel()),
       h('div', { class: 'chain' }, ...BLOCKS.map(blockCard)));
   },

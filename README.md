@@ -6,13 +6,14 @@ Hlasivka je osobní hlasová aplikace pro Windows. Ze 3 minut testu s tebou nast
 
 ## Co umí
 
-- **Asistent (kalibrace).** Změří hlasitost, šum místnosti, barvu hlasu, sykavky, výbušné hlásky a u zpěvu i rozsah. Pak nastaví zesílení, gate, odšumění (spektrální odšumovač naučený na tvůj šum + RNNoise), EQ podle cílové křivky, de-esser, de-plosive a kompresi na −16 LUFS. Výsledek ověří na tvé nahrávce a česky vysvětlí, co udělal.
+- **Scény.** Vybereš, na co mikrofon potřebuješ (Mluvení a chat, Hovor, Podcast, Stream, Zpěv, Rap, Studio nahrávání). Asistent spustí testy na míru (u zpěvu rozezpívání, delší fráze, nízko a vysoko, sykavky), změří tě a vytvoří novou scénu.
+- **Test zvuku.** Jedna nahrávka zachycená dvakrát (syrový mikrofon a co slyší ostatní), přehrání do sluchátek a čísla: kolik šumu zmizelo a o kolik se zlepšil odstup hlasu.
+- **Kalibrace uvnitř.** Změří hlasitost, šum místnosti, barvu hlasu, sykavky, výbušné hlásky a u zpěvu i rozsah. Pak nastaví zesílení, gate, odšumění (spektrální odšumovač naučený na tvůj šum + RNNoise), EQ podle cílové křivky, de-esser, de-plosive a kompresi na −16 LUFS. Výsledek ověří na tvé nahrávce a česky vysvětlí, co udělal.
 - **Studio.** Celý řetězec jako karty: Vstup → Gate → Odšumění → De-plosive → EQ → De-esser → Kompresor → Saturace → Efekty → Limiter → Výstup. U každé je živý měřák, EQ jde ladit tažením bodů a A/B porovná původní a upravený hlas. Nahoře je „otisk hlasu“, tedy živá stopa výšky a síly hlasu.
 - **Mixer.** Kanály Master, Média, Chat a Mic s vertikálními fadery, měřáky, mute a ChatMixem jako v SteelSeries Sonar. Média a Chat jdou přes VB-CABLE A+B; zařízení si ve Windows přejmenuješ na „Hlasivka Media/Chat/Mic“. Návod je přímo v Mixeru.
 - **Profily.** Zpěv, Mluvení, Stream a libovolné vlastní, včetně naučeného šumu místnosti.
 - **Efekty.** Autotune (tónina, stupnice, rychlost dotažení), harmonizér se 2 hlasy, ladění s formantem, dozvuk (pokoj, sál, plate) a hlasové efekty: robot, rádio, telefon, megafon, bitcrush a démon.
 - **Soundboard.** Zvuky do mikrofonu a/nebo do sluchátek na klávesu, při přehrávání ztiší hlas. Instant Replay uloží posledních 30 s.
-- **Voice Coach.** Ladička se stopou tónu přes klaviaturu a cvičení (rozezpívání, rozsah, trefa tónu, držený tón, výdrž, výška řeči, živá intonace). Ukazuje centy a osobní rekordy a hlídá bezpečnost hlasu.
 - **Systém.** Ikona v liště, spouštění s Windows, globální zkratky (ztlumit, A/B, další profil, replay, push-to-talk), tlačítko „Opravit zvuk“.
 
 Všechno běží lokálně: žádný cloud, žádný účet.
@@ -21,7 +22,7 @@ Všechno běží lokálně: žádný cloud, žádný účet.
 
 1. Nainstaluj **VB-CABLE** z [vb-cable.com](https://vb-cable.com) (zdarma, donationware). Rozbal ho, spusť `VBCABLE_Setup_x64.exe` jako správce a restartuj PC.
 2. Stáhni `Hlasivka-Setup.exe` (nebo samotný `Hlasivka.exe`) z GitHub Actions: záložka **Actions** → poslední běh „windows“ → **Artifacts**. Aby se build spustil, nahraj repozitář na GitHub.
-3. Spusť Hlasivku a projdi **Asistenta**.
+3. Spusť Hlasivku, klikni na modré **+** a vytvoř první scénu.
 
 ### Discord
 

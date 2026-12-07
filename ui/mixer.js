@@ -1,14 +1,8 @@
 import { store, call, live } from './app.js';
-import { h, fmt, fader, select, icon } from './widgets.js';
+import { h, fmt, fader, select } from './widgets.js';
+import { ico } from './icons.js';
 
-const ICONS = {
-  master: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="6" rx="2"/><rect x="16" y="14" width="5" height="6" rx="2"/>',
-  media: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
-  chat: '<path d="M5 18 3 21V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2z"/><path d="M8 10h8M8 13h5"/>',
-  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
-};
-const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>';
-const MUTED = '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9 5 6M22 9l-5 6"/>';
+const ICONS = { master: 'headphones', media: 'tv-minimal-play', chat: 'message-circle', mic: 'mic' };
 
 // Vertical fader: drag, wheel, arrow keys; double-click resets to 0 dB.
 function vfader({ label, min, max, value, colour, onInput }) {
@@ -43,7 +37,7 @@ export default {
     };
     const muteBtn = (label, get, toggle) => {
       const b = h('button', { class: 'mute', 'aria-label': label, onclick: toggle });
-      b.paint = () => { const m = get(); b.setAttribute('aria-pressed', String(m)); b.innerHTML = icon(m ? MUTED : SPEAKER); };
+      b.paint = () => { const m = get(); b.setAttribute('aria-pressed', String(m)); b.innerHTML = ico(m ? 'volume-x' : 'volume-2', 18); };
       return b;
     };
     const inputOpts = () => [['', 'Vypnuto'], ...store.state.devices.inputs.map((n) => [n, n])];
@@ -52,7 +46,7 @@ export default {
     function strip(key, title, colour, deviceEl, f, mute, status) {
       const st = h('span', { class: 'note' }, '');
       const s = h('section', { class: 'strip', 'aria-label': title },
-        h('div', { class: 't' }, h('span', { class: 'ic', style: 'background:' + colour, html: icon(ICONS[key]) }), h('h2', {}, title)),
+        h('div', { class: 't' }, h('span', { class: 'ic', style: '--c:' + colour, html: ico(ICONS[key], 20) }), h('h2', {}, title)),
         h('div', { class: 'dev' }, deviceEl), f, h('div', { class: 'foot' }, st, mute));
       strips[key] = { f, mute, st, status, deviceEl };
       return s;
@@ -65,8 +59,8 @@ export default {
     const micInfo = h('div', {}, '');
 
     const grid = h('div', { class: 'mixer' },
-      strip('master', 'Master', '#151816', masterDev,
-        vfader({ label: 'Master hlasitost', min: -60, max: 6, value: M().masterDb ?? 0, colour: '#151816', onInput: (v) => send({ masterDb: v }) }),
+      strip('master', 'Master', 'var(--ink)', masterDev,
+        vfader({ label: 'Master hlasitost', min: -60, max: 6, value: M().masterDb ?? 0, colour: 'var(--ink)', onInput: (v) => send({ masterDb: v }) }),
         muteBtn('Ztlumit sluchátka', () => !!M().masterMute, () => send({ masterMute: !M().masterMute })), () => 'Sluchátka'),
       strip('media', 'Média', 'var(--media)', mediaDev,
         vfader({ label: 'Hlasitost médií', min: -60, max: 6, value: M().mediaDb ?? 0, colour: 'var(--media)', onInput: (v) => send({ mediaDb: v }) }),
@@ -84,9 +78,9 @@ export default {
     const mix = fader({ label: 'ChatMix', min: -1, max: 1, step: 0.01, value: M().chatMix ?? 0, def: 0,
       format: (v) => (Math.abs(v) < 0.02 ? 'Vyrovnané' : v < 0 ? 'Víc médií' : 'Víc chatu'), onInput: (v) => send({ chatMix: v }) });
     const chatmix = h('div', { class: 'chatmix' },
-      h('span', { class: 'row', style: 'gap:8px;color:var(--media);flex-wrap:nowrap', html: icon(ICONS.media, 'width="20" height="20"') + '<b style="color:var(--ink)">Média</b>' }),
+      h('span', { class: 'row', style: 'gap:8px;color:var(--media);flex-wrap:nowrap', html: ico(ICONS.media, 20) + '<b style="color:var(--ink)">Média</b>' }),
       mix,
-      h('span', { class: 'row', style: 'gap:8px;color:var(--chat);flex-wrap:nowrap', html: '<b style="color:var(--ink)">Chat</b>' + icon(ICONS.chat, 'width="20" height="20"') }));
+      h('span', { class: 'row', style: 'gap:8px;color:var(--chat);flex-wrap:nowrap', html: '<b style="color:var(--ink)">Chat</b>' + ico(ICONS.chat, 20) }));
 
     const warn = h('div', { class: 'warnbox', role: 'status', hidden: true });
     const guide = h('details', { class: 'card', open: !(M().mediaDevice || M().chatDevice) },

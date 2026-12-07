@@ -17,6 +17,7 @@ juce_add_gui_app(Hlasivka
   PRODUCT_NAME "Hlasivka"
   COMPANY_NAME "Filip Odvody"
   BUNDLE_ID "cz.odvodyfilip.hlasivka"
+  ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png"
   VERSION ${PROJECT_VERSION}
   NEEDS_WEB_BROWSER TRUE
   NEEDS_WEBVIEW2 TRUE

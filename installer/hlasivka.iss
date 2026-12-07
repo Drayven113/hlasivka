@@ -21,6 +21,7 @@ SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+SetupIconFile=..\app\resources\icon.ico
 PrivilegesRequiredOverridesAllowed=dialog
 
 [Languages]
@@ -39,7 +40,7 @@ Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\third_party\rnnoise\COPYING"; DestDir: "{app}\licence"; DestName: "RNNoise.txt"
 Source: "..\third_party\libebur128\COPYING"; DestDir: "{app}\licence"; DestName: "libebur128.txt"; Flags: skipifsourcedoesntexist
 Source: "..\third_party\signalsmith-stretch\LICENSE.txt"; DestDir: "{app}\licence"; DestName: "signalsmith-stretch.txt"; Flags: skipifsourcedoesntexist
-Source: "..\ui\fonts\OFL-*.txt"; DestDir: "{app}\licence"
+Source: "..\ui\fonts\*.txt"; DestDir: "{app}\licence"
 ; VB-CABLE is not redistributed in git: put the official VBCABLE_Driver_Pack folder contents into installer\vbcable\ before building.
 #ifdef WithCable
 Source: "vbcable\*"; Excludes: "README.txt"; DestDir: "{tmp}\vbcable"; Flags: recursesubdirs deleteafterinstall; Tasks: vbcable

@@ -89,6 +89,7 @@ function makeMock() {
   }, 1000 / 30);
 
   const calib = { recording: false, step: '', t0: 0, kind: 'speaking' };
+  const test = { state: 'idle', t0: 0, len: 8 };
   let coach = null;
   let bests = { bestPitchScore: 78, bestSustainSd: 14.2, bestMptS: 17.4, lowMidi: 43, highMidi: 67, weekSessions: 2 };
   const sessions = [{ exercise: 'S3', iso: '2026-12-05T18:00:00Z', score: 71 }, { exercise: 'S3', iso: '2026-12-06T18:00:00Z', score: 78 }, { exercise: 'S7', iso: '2026-12-06T18:10:00Z', mptS: 17.4 }];
@@ -137,6 +138,12 @@ function makeMock() {
     'pads.stopAll': () => { pads.forEach((p) => { p.playing = false; }); return ok(); },
     'replay.save': () => ok({ path: 'C:\\Users\\Filip\\AppData\\Roaming\\Hlasivka\\replays\\Hlasivka-2026-12-07-203000.wav' }),
     openFolder: () => ok(),
+    'test.record': (a) => { test.state = 'recording'; test.t0 = performance.now(); test.len = a.seconds || 8; setTimeout(() => { if (test.state === 'recording') test.state = 'idle'; }, test.len * 1000); return ok(); },
+    'test.play': () => { test.state = 'playing'; setTimeout(() => { test.state = 'idle'; }, 2500); return ok(); },
+    'test.stop': () => { test.state = 'idle'; return ok(); },
+    'test.status': () => ok({ state: test.state, positionS: (performance.now() - test.t0) / 1000, lengthS: test.len }),
+    'test.analyze': () => { const env = (noise, gain) => Array.from({ length: 240 }, (_, i) => { const v = Math.max(0, Math.sin(i / 9) * Math.sin(i / 37)); return v > 0.15 ? v * gain : noise * (0.6 + Math.random() * 0.8); });
+      return ok({ lengthS: 8, raw: { noiseDb: -47.5, voiceDb: -21.2, snrDb: 26.3, peakDb: -6.4, envelope: env(0.02, 0.35) }, processed: { noiseDb: -71.8, voiceDb: -14.1, snrDb: 57.7, peakDb: -1.0, envelope: env(0.0008, 0.8) } }); },
     'mixer.set': (a) => { Object.assign(mixer, a); return ok({ mixer: clone(mixer), mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice }); },
     'system.get': () => ok({ autostart: false, tray: true, globalHotkeys: true, supported: true }),
     'system.setAutostart': (a) => ok({ autostart: !!a.on }),
