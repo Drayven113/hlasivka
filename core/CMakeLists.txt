@@ -1,4 +1,8 @@
-add_library(hlas_core STATIC src/version.cpp)
+add_library(hlas_core STATIC
+  src/version.cpp
+  src/dsp/biquad.cpp src/dsp/gate.cpp src/dsp/compressor.cpp src/dsp/limiter.cpp
+  src/dsp/deesser.cpp src/dsp/deplosive.cpp src/dsp/parametric_eq.cpp src/dsp/saturation.cpp
+  src/dsp/denoiser.cpp src/dsp/loudness_meter.cpp)
 target_include_directories(hlas_core PUBLIC include)
 target_link_libraries(hlas_core PUBLIC hlas_rnnoise hlas_ebur128 hlas_signalsmith)
 if(MSVC)
