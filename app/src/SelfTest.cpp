@@ -356,6 +356,23 @@ void testSecondary()
     CHECK (u.latencyMs() >= 0);
 }
 
+void testSoundTest()
+{
+    SECTION ("sound test take");
+    AudioEngine e;
+    e.prepareOffline (48000.0, 512);
+    e.testRecord (1.0);
+    CHECK (e.testState() == AudioEngine::testRecording);
+    const auto x = sine (220.0, 0.3, 1.5, 48000.0);
+    std::vector<float> bc (x.size()), mon (x.size());
+    e.processMono (x.data(), bc.data(), mon.data(), static_cast<int> (x.size()));
+    CHECK (e.testState() == AudioEngine::testIdle);
+    CHECK (std::abs (e.testLengthS() - 1.0) < 0.01);
+    CHECK (std::abs (e.testRaw()[1000] - x[1000]) < 1e-6f);  // raw take is the untouched input
+    float pk = 0; for (int i = 0; i < 48000; ++i) pk = std::max (pk, std::abs (e.testProcessed()[(size_t) i]));
+    CHECK (pk > 0.01f);  // processed take carries audio
+}
+
 void testSecondaryInput()
 {
     SECTION ("secondary input (mixer capture) drift");
@@ -525,6 +542,7 @@ int runSelfTest()
     testEngine (root);
     testSecondary();
     testSecondaryInput();
+    testSoundTest();
     testBridge (root);
     testDeviceFailure();
     root.deleteRecursively();

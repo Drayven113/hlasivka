@@ -726,6 +726,11 @@ void Bridge::registerMethods()
         sp.profile.name = (name.isEmpty() ? juce::String ("Kalibrace") : name).toStdString();
         sp.profile.kind = kindFrom (getStr (a, "kind"), calibKind);
         sp.profile.params = calibResult.params;
+        if (a.hasProperty ("params"))  // the scene's own tweaks on top of the calibration (UI sends the final params)
+        {
+            hlas::ChainParams p = calibResult.params;
+            if (paramsFromVar (a["params"], p)) sp.profile.params = p;
+        }
         sp.profile.createdIso = Storage::nowIso().toStdString();
         sp.noiseProfile = calibResult.noiseProfile;
         sp.id = store.uniqueIdForName (juce::String::fromUTF8 (sp.profile.name.c_str()));
@@ -876,6 +881,60 @@ void Bridge::registerMethods()
         d.startAsProcess();
         return okVar();
     };
+    // ---- sound test (record raw + processed, play back either, compare)
+    sync["test.record"] = [this] (const var& a)
+    {
+        if (openDevices && ! eng.info().running) return fail ("no_audio", "Mikrofon neběží, zkontroluj zvuková zařízení.");
+        eng.testRecord (juce::jlimit (1.0, 15.0, getNum (a, "seconds", 8)));
+        return okVar();
+    };
+    sync["test.play"] = [this] (const var& a) { eng.testPlay (getStr (a, "which", "processed") != "raw"); return okVar(); };
+    sync["test.stop"] = [this] (const var&) { eng.testStop(); return okVar(); };
+    sync["test.status"] = [this] (const var&)
+    {
+        auto o = okVar();
+        const int st = eng.testState();
+        put (o, "state", st == AudioEngine::testRecording ? "recording" : st == AudioEngine::testPlaying ? "playing" : "idle");
+        put (o, "positionS", eng.testPositionS()); put (o, "lengthS", eng.testLengthS());
+        return o;
+    };
+    sync["test.analyze"] = [this] (const var&)
+    {
+        if (eng.testState() != AudioEngine::testIdle || eng.testLengthS() <= 0.2) return fail ("no_take", "Nejdřív nahraj ukázku.");
+        const auto n = static_cast<size_t> (eng.testLengthS() * eng.sampleRate());
+        const auto frame = static_cast<size_t> (0.02 * eng.sampleRate());
+        auto analyze = [&] (const std::vector<float>& x)
+        {
+            std::vector<float> rms, peaks;
+            for (size_t i = 0; i + frame <= n; i += frame)
+            {
+                double e = 0; float pk = 0;
+                for (size_t k = i; k < i + frame; ++k) { e += x[k] * x[k]; pk = juce::jmax (pk, std::abs (x[k])); }
+                rms.push_back (static_cast<float> (10.0 * std::log10 (e / frame + 1e-12)));
+                peaks.push_back (pk);
+            }
+            auto pct = [] (std::vector<float> v, double q) { if (v.empty()) return -120.0f; std::sort (v.begin(), v.end()); return v[static_cast<size_t> (q * (v.size() - 1))]; };
+            const float noise = pct (rms, 0.10), voice = pct (rms, 0.90);
+            juce::Array<var> env;  // 240 points of peak envelope for the waveform
+            const size_t seg = juce::jmax<size_t> (1, peaks.size() / 240);
+            for (size_t i = 0; i < peaks.size(); i += seg)
+            {
+                float m = 0; for (size_t k = i; k < juce::jmin (peaks.size(), i + seg); ++k) m = juce::jmax (m, peaks[k]);
+                env.add (m);
+            }
+            auto r = newObj();
+            put (r, "noiseDb", noise); put (r, "voiceDb", voice); put (r, "snrDb", voice - noise);
+            float pk = 0; for (size_t k = 0; k < n; ++k) pk = juce::jmax (pk, std::abs (x[k]));
+            put (r, "peakDb", pk > 1e-6f ? 20.0f * std::log10 (pk) : -120.0f);
+            put (r, "envelope", var (env));
+            return r;
+        };
+        auto o = okVar();
+        put (o, "raw", analyze (eng.testRaw())); put (o, "processed", analyze (eng.testProcessed()));
+        put (o, "lengthS", eng.testLengthS());
+        return o;
+    };
+
     // ---- mixer
     sync["mixer.set"] = [this] (const var& a)
     {

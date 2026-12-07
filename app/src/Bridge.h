@@ -80,6 +80,11 @@
 // pads.stopAll                              {}
 // replay.save                               {}  last 30 s of the broadcast        path:string (WAV 48 kHz 24-bit)
 // openFolder                                {which:"data"|"replays"|"sounds"|"profiles"}
+// test.record                               {seconds (1..15)}  records raw mic + processed broadcast side by side
+// test.play                                 {which:"raw"|"processed"}  plays the take into the headphones
+// test.stop / test.status                   {}                                      state:"idle"|"recording"|"playing", positionS, lengthS
+// test.analyze                              {}                                      raw/processed:{noiseDb, voiceDb, snrDb, peakDb, envelope[]}, lengthS
+// calib.apply also accepts params:ChainParams (scene tweaks applied on top of the calibration result).
 // mixer.set                                 {mediaDevice?, chatDevice? (capture device names, "" = off), mediaDb?, chatDb?,
 //                                            micDb? (-60..+6, your level in the broadcast), masterDb?, chatMix? (-1 media..+1 chat),
 //                                            mediaMute?, chatMute?, masterMute?}   mixer:Mixer, mediaOpen, chatOpen

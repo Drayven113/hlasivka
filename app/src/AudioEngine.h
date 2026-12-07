@@ -87,6 +87,17 @@ public:
     void clearNoiseProfile();
     bool hasNoiseProfile() const { return ! noiseProfile.empty(); }
     void setMixer (const Mixer&);  // reopens capture devices whose names changed
+    // Sound test: records the raw mic and the processed broadcast side by side (max 15 s), then plays either one into
+    // the headphones (live monitor is ducked while it plays). Buffers may be read on the message thread only when idle.
+    enum TestState { testIdle = 0, testRecording = 1, testPlaying = 2 };
+    void testRecord (double seconds);
+    void testPlay (bool processed);
+    void testStop();
+    int testState() const { return tState.load(); }
+    double testPositionS() const { return tPos.load() / sr; }
+    double testLengthS() const { return tLen.load() / sr; }
+    const std::vector<float>& testRaw() const { return tRaw; }
+    const std::vector<float>& testProcessed() const { return tProc; }
     const Mixer& mixer() const { return mix; }
 
     Info info() const;
@@ -148,5 +159,8 @@ private:
     std::atomic<float> mediaG { 1.0f }, chatG { 1.0f }, micG { 1.0f }, masterG { 1.0f };
     float mediaCur = 1.0f, chatCur = 1.0f, micCur = 1.0f, masterCur = 1.0f;
     std::atomic<float> mediaPeak { 0.0f }, chatPeak { 0.0f };
+    std::vector<float> tRaw, tProc;
+    std::atomic<int> tState { testIdle }, tPos { 0 }, tLen { 0 }, tTarget { 0 };
+    std::atomic<bool> tWhichProc { true };
     int activeInputs = 0, inputChannelMode = -1;
 };

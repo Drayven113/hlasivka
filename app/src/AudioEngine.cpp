@@ -178,6 +178,27 @@ void AudioEngine::setMixer (const Mixer& m)
     if (started && reChat) openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
 }
 
+void AudioEngine::testRecord (double seconds)
+{
+    tState = testIdle;
+    tPos = 0; tLen = 0;
+    tTarget = juce::jlimit (1, static_cast<int> (tRaw.size()), static_cast<int> (seconds * sr));
+    tState.store (testRecording, std::memory_order_release);
+}
+void AudioEngine::testPlay (bool processed)
+{
+    if (tLen.load() <= 0 || tState.load() == testRecording) return;
+    tState = testIdle;
+    tWhichProc = processed;
+    tPos = 0;
+    tState.store (testPlaying, std::memory_order_release);
+}
+void AudioEngine::testStop()
+{
+    if (tState.load() == testRecording) tLen = tPos.load();
+    tState = testIdle;
+}
+
 void AudioEngine::start (const Config& c)
 {
     cfg = c;
@@ -320,6 +341,9 @@ void AudioEngine::prepareProcessing (double sampleRate, int block)
     rec.prepare (sr);
     pitch.prepare (sr);
     for (auto* v : { &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
+    tState = testIdle; tLen = 0; tPos = 0;
+    tRaw.assign (static_cast<size_t> (15.0 * sr), 0.0f);
+    tProc.assign (tRaw.size(), 0.0f);
     if (! noiseProfile.empty()) voice.denoiser().setProfile (noiseProfile);
     params.write (tmpParams);  // make the next block re-apply the current params to the freshly prepared chains
     muteCur = 1.0f;
@@ -371,6 +395,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
     processMono (src, bcBuf.data(), monBuf.data(), n);
 
     const float* mainOut = (sameDevice && ! monitorOn.load (std::memory_order_relaxed)) ? bcBuf.data() : monBuf.data();
+    if (sameDevice && tState.load() == testPlaying) tState = testIdle;  // never play a test into the virtual mic
     if (sameDevice)  // the headphone device is the virtual mic: never mix media/chat into the broadcast
     {
         for (int c = 0; c < numOut; ++c)
@@ -388,6 +413,18 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
     float* L = numOut > 0 ? out[0] : nullptr;
     float* R = numOut > 1 ? out[1] : nullptr;
     float pm = 0.0f, pc = 0.0f;
+    // Sound-test playback replaces the live monitor while it runs.
+    if (tState.load (std::memory_order_acquire) == testPlaying)
+    {
+        const float* tb = tWhichProc.load() ? tProc.data() : tRaw.data();
+        const int tp = tPos.load (std::memory_order_relaxed), tl = tLen.load();
+        const int m = juce::jmin (n, tl - tp);
+        std::fill (monBuf.begin(), monBuf.begin() + n, 0.0f);
+        std::copy (tb + tp, tb + tp + juce::jmax (0, m), monBuf.begin());
+        mainOut = monBuf.data();
+        tPos.store (tp + juce::jmax (0, m), std::memory_order_relaxed);
+        if (tp + m >= tl) tState.store (testIdle, std::memory_order_release);
+    }
     for (int i = 0; i < n; ++i)
     {
         mediaCur += dm_; chatCur += dc; masterCur += da;
@@ -455,6 +492,14 @@ void AudioEngine::processChunk (const float* in, float* bc, float* mon, int n) n
     for (int i = 0; i < n; ++i) bc[i] = juce::jlimit (-1.0f, 1.0f, bc[i]);
 
     rec.pushBroadcast (bc, n);
+    if (tState.load (std::memory_order_acquire) == testRecording)
+    {
+        const int p0 = tPos.load (std::memory_order_relaxed), m = juce::jmax (0, juce::jmin (n, tTarget.load() - p0));
+        std::copy (in, in + m, tRaw.begin() + p0);
+        std::copy (bc, bc + m, tProc.begin() + p0);
+        tPos.store (p0 + m, std::memory_order_relaxed);
+        if (p0 + m >= tTarget.load()) { tLen.store (p0 + m); tState.store (testIdle, std::memory_order_release); }
+    }
     if (secondaryActive.load (std::memory_order_relaxed)) sec.push (bc, n);
 
     // monitor mix + volume
