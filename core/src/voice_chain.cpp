@@ -73,6 +73,8 @@ void VoiceChain::prepare(double sampleRate, int maxBlock) {
   peakDecay_ = 0.3f * static_cast<float>(sr_);
   applied_ = false;
   reset();
+  want_ = cur_;
+  applyAll();  // the blocks were just re-prepared: push the stored params back into them
 }
 
 void VoiceChain::reset() {
@@ -200,11 +202,14 @@ void VoiceChain::processChunk(float* d, int n) {
 // ---------------------------------------------------------------- MonitorChain
 
 void MonitorChain::prepare(double sampleRate, int maxBlock) {
+  maxBlock_ = std::max(1, maxBlock);
   gate_.prepare(sampleRate, maxBlock); eq_.prepare(sampleRate, maxBlock); comp_.prepare(sampleRate, maxBlock);
   limiter_.setLookaheadMs(0.5f);
   limiter_.prepare(sampleRate, maxBlock);
   applied_ = false;
   reset();
+  const ChainParams keep = cur_;
+  setParams(keep);  // re-prepared blocks need the stored params again
 }
 
 void MonitorChain::reset() {
@@ -225,8 +230,16 @@ void MonitorChain::setParams(const ChainParams& in) {
 }
 
 void MonitorChain::process(float* d, int n) {
-  if (n <= 0) return;
+  if (maxBlock_ <= 0) return;
   DenormalGuard guard;
+  while (n > 0) {
+    const int c = std::min(n, maxBlock_);
+    processChunk(d, c);
+    d += c; n -= c;
+  }
+}
+
+void MonitorChain::processChunk(float* d, int n) {
   sanitize(d, n);
   rampGain(d, n, inGain_, dbToGain(cur_.input.gainDb));
   if (cur_.gate.on) gate_.process(d, n);

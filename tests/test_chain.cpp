@@ -166,3 +166,33 @@ TEST(monitor_chain_low_latency) {
   for (int i = 0; i < 2000; ++i) if (std::fabs(imp[i]) > best) { best = std::fabs(imp[i]); at = i; }
   CHECK(at - 1000 == m.latencySamples());
 }
+
+TEST(chain_params_survive_repeated_prepare) {
+  VoiceChain c;
+  auto p = allOff();
+  p.eq.on = true; p.eq.hpfHz = 0.0f; p.eq.bands[2] = {true, 1000.0f, 9.0f, 1.0f};
+  c.prepare(kSr, 480);
+  c.setParams(p);
+  c.prepare(kSr, 480);
+  c.prepare(kSr, 480);  // device restart, no new setParams
+  auto x = sine(1000.0, 0.05, 24000);
+  run(c, x, 480);
+  CHECK(toneDb(x, 1000.0, 12000, 23000) > db(0.05) + 7.0);
+
+  MonitorChain m;
+  m.prepare(kSr, 480);
+  m.setParams(p);
+  m.prepare(kSr, 480);
+  auto y = sine(1000.0, 0.05, 24000);
+  run(m, y, 480);
+  CHECK(toneDb(y, 1000.0, 12000, 23000) > db(0.05) + 7.0);
+}
+
+TEST(monitor_chain_handles_block_larger_than_max) {
+  MonitorChain m;
+  m.prepare(kSr, 64);
+  m.setParams(allOn());
+  auto x = sine(300.0, 0.3, 5000);
+  m.process(x.data(), 5000);
+  CHECK(finiteAll(x));
+}

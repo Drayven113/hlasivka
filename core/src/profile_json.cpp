@@ -39,7 +39,7 @@ void clampParams(ChainParams& p) {
   cl(e.reverb.preDelayMs, 0, 200); cl(e.reverb.mix, 0, 1);
   ce(e.voiceFx.type, 0, 6); cl(e.voiceFx.amount, 0, 1);
   cl(p.limiter.ceilingDb, -12, 0); cl(p.limiter.releaseMs, 5, 1000);
-  cl(p.output.gainDb, -24, 24); cl(p.output.targetLufs, -30, -6);
+  cl(p.output.gainDb, -24, 0);  // <= 0 so the limiter ceiling always holds cl(p.output.targetLufs, -30, -6);
   cl(p.macro.shape, 0, 1); cl(p.macro.intensity, 0, 1);
 }
 
@@ -220,7 +220,7 @@ void write(std::string& o, const Json& j, int indent) {
     case Json::Bool: o += j.b ? "true" : "false"; break;
     case Json::Num: {
       char b[40];
-      const auto r = std::to_chars(b, b + sizeof b, j.num);  // shortest round-trip, locale independent
+      const auto r = std::to_chars(b, b + sizeof b, static_cast<float>(j.num));  // all stored numbers are floats/small ints: shortest round-trip, locale independent
       o.append(b, r.ptr);
       break;
     }
@@ -249,7 +249,7 @@ struct Io {
 
   void f(const char* k, float& v) {
     if (save) { cur->set(k, Json::Num).num = v; return; }
-    if (Json* n = cur->find(k); n && n->type == Json::Num) v = static_cast<float>(n->num);
+    if (Json* n = cur->find(k); n && n->type == Json::Num) v = static_cast<float>(std::clamp(n->num, -3e38, 3e38));
   }
   void i(const char* k, int& v) {
     if (save) { cur->set(k, Json::Num).num = v; return; }
@@ -397,8 +397,6 @@ std::vector<Profile> builtinProfiles() {
 
   Profile& talk = v[1];  // Mluvení: the ChainParams defaults
   talk.name = "Mluvení"; talk.kind = ProfileKind::Speaking;
-  talk.params.comp.ratio = 3.0f; talk.params.denoise.amount = 0.8f; talk.params.deesser.on = true;
-  talk.params.effects.reverb.on = false;
 
   Profile& stream = v[2];  // Stream
   stream.name = "Stream"; stream.kind = ProfileKind::Stream;

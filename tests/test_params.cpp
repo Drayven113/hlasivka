@@ -133,9 +133,19 @@ TEST(clamp_params_ranges_and_nan) {
   clampParams(p);
   CHECK(p.input.gainDb == 24.0f && p.comp.ratio == 1.0f && p.denoise.spectralReductionDb == 0.0f);
   CHECK(p.gate.thresholdDb == -80.0f);
+  p.output.gainDb = 6.0f; clampParams(p); CHECK(p.output.gainDb == 0.0f);
   CHECK(p.effects.harmonizer.voices[1].interval == 7 && p.effects.reverb.mix == 1.0f);
   CHECK(p.effects.voiceFx.type == VoiceFxType::Demon);
   ChainParams d;
   clampParams(d);
   CHECK(d == ChainParams{});  // defaults are inside every range
+}
+
+TEST(profile_json_floats_are_short_and_huge_values_safe) {
+  Profile p; p.params.denoise.amount = 0.8f;
+  const std::string js = profileToJson(p);
+  CHECK(js.find("\"amount\": 0.8,") != std::string::npos || js.find("\"amount\": 0.8\n") != std::string::npos);
+  Profile q;
+  CHECK(profileFromJson("{\"params\":{\"input\":{\"gainDb\":1e300}}}", q));
+  CHECK(q.params.input.gainDb == 24.0f);
 }

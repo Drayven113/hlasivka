@@ -86,6 +86,8 @@ class MonitorChain {
   int latencySamples() const { return limiter_.latencySamples(); }
 
  private:
+  void processChunk(float* data, int n);
+  int maxBlock_ = 0;
   ChainParams cur_{};
   bool applied_ = false;
   Gate gate_;
