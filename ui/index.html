@@ -1,25 +1,14 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="cs">
 <head>
-  <meta charset="utf-8">
-  <title>Hlasivka</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    html, body { margin: 0; height: 100%; background: #140a18; color: #f2ecf5; font-family: system-ui, sans-serif; }
-    main { display: grid; place-content: center; height: 100%; text-align: center; gap: 12px; }
-    h1 { margin: 0; font-size: 48px; color: #c9a6e0; }
-    p { margin: 0; color: #b8a9c0; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hlasivka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
 </head>
 <body>
-  <main>
-    <h1>Hlasivka</h1>
-    <p id="status">Připojování k enginu…</p>
-  </main>
-  <script type="module">
-    import hlas from './bridge.js';
-    const r = await hlas.call('ping', {});
-    document.getElementById('status').textContent = r.ok ? 'Engine OK, verze ' + r.version : 'Chyba enginu';
-  </script>
+<div id="app"><p style="padding:24px;color:#b8a9c0">Načítám Hlasivku…</p></div>
+<script type="module" src="app.js"></script>
 </body>
 </html>

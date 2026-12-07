@@ -1,7 +1,15 @@
-file(GLOB_RECURSE HLAS_UI_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/*")
-list(FILTER HLAS_UI_FILES EXCLUDE REGEX "\\.map$")
+file(GLOB_RECURSE HLAS_UI_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/ui/*")
+list(FILTER HLAS_UI_FILES EXCLUDE REGEX "\\.(map|txt)$")
 
 # Files are looked up by basename at runtime (BinaryData flattens directories), so UI file names must be unique.
+set(_hlas_seen "")
+foreach(_f IN LISTS HLAS_UI_FILES)
+    get_filename_component(_n "${_f}" NAME)
+    if(_n IN_LIST _hlas_seen)
+        message(FATAL_ERROR "Duplicate UI file name '${_n}' — names under ui/ must be unique (BinaryData is flat).")
+    endif()
+    list(APPEND _hlas_seen "${_n}")
+endforeach()
 juce_add_binary_data(HlasUi HEADER_NAME HlasUiData.h NAMESPACE HlasUiData SOURCES ${HLAS_UI_FILES})
 set_target_properties(HlasUi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
