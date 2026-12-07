@@ -1,3 +1,4 @@
+#include "GlobalHotkeys.h"
 #include "SelfTest.h"
 
 #include <cmath>
@@ -475,8 +476,22 @@ void testDeviceFailure()
 }
 }  // namespace
 
+static void testHotkeyParse()
+{
+    SECTION ("hotkey parse");
+    unsigned m = 0, vk = 0;
+    CHECK (GlobalHotkeys::parse ("Ctrl+Shift+M", m, vk) && m == 0x6 && vk == 'M');
+    CHECK (GlobalHotkeys::parse ("F5", m, vk) && m == 0 && vk == 0x74);
+    CHECK (GlobalHotkeys::parse ("Alt+7", m, vk) && m == 0x1 && vk == '7');
+    CHECK (GlobalHotkeys::parse ("Ctrl+ArrowUp", m, vk) && vk == 0x26);
+    CHECK (! GlobalHotkeys::parse ("", m, vk));
+    CHECK (! GlobalHotkeys::parse ("Hyper+X", m, vk));
+    CHECK (! GlobalHotkeys::parse ("F25", m, vk));
+}
+
 int runSelfTest()
 {
+    testHotkeyParse();
     const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("hlasivka-selftest-" + juce::Uuid().toString().substring (0, 8));
     root.createDirectory();
     testStorage (root);

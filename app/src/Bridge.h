@@ -80,6 +80,9 @@
 // pads.stopAll                              {}
 // replay.save                               {}  last 30 s of the broadcast        path:string (WAV 48 kHz 24-bit)
 // openFolder                                {which:"data"|"replays"|"sounds"|"profiles"}
+// system.get                                {}                                      autostart, tray, globalHotkeys, supported:bool
+// system.setAutostart / setTray / setGlobalHotkeys  {on:bool}                      autostart|tray|globalHotkeys (supported=false off-Windows)
+// system.repairAudio                        {}  reopens devices, re-detects CABLE    messageCs, state:State
 // about                                     {}                                      name, version, libraries:[{name,licence,url}]
 //
 // State (getState, setDevices, setLowLatency, and the "state" event):
@@ -137,6 +140,12 @@ public:
     std::function<void (const juce::String& event, const juce::var& payload)> emit;  // message thread
 
     AudioEngine& engine() { return eng; }
+    const AppSettings& appSettings() const { return settings; }
+    // Runs a hotkey/tray action: "mute", "ab", "nextProfile", "replay", "stopAll", "pad:<id>".
+    void runAction (const juce::String& action);
+    void setPttDown (bool down);
+    // Called (message thread) when autostart/tray/global-hotkey settings or hotkey bindings change.
+    std::function<void()> onSystemSettingsChanged;
     Storage& storage() { return store; }
 
 private:

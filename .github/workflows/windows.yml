@@ -15,7 +15,16 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DSourceExe="$PWD\build\app\Hlasivka_artefacts\Release\Hlasivka.exe" installer\hlasivka.iss
       - uses: actions/upload-artifact@v4
         with:
           name: Hlasivka-windows
           path: build/app/Hlasivka_artefacts/Release/Hlasivka.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hlasivka-Setup
+          path: installer/Output/Hlasivka-Setup.exe

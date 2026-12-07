@@ -16,13 +16,14 @@ set_target_properties(HlasUi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 juce_add_gui_app(Hlasivka
   PRODUCT_NAME "Hlasivka"
   COMPANY_NAME "Filip Odvody"
+  BUNDLE_ID "cz.odvodyfilip.hlasivka"
   VERSION ${PROJECT_VERSION}
   NEEDS_WEB_BROWSER TRUE
   NEEDS_WEBVIEW2 TRUE
   NEEDS_CURL FALSE)
 
 target_sources(Hlasivka PRIVATE
-  src/Main.cpp src/MainComponent.cpp src/MainComponent.h
+  src/Main.cpp src/MainComponent.cpp src/MainComponent.h src/GlobalHotkeys.cpp src/GlobalHotkeys.h
   src/AudioEngine.cpp src/AudioEngine.h src/SecondaryOutput.cpp src/SecondaryOutput.h
   src/Soundboard.cpp src/Soundboard.h src/Recorder.cpp src/Recorder.h
   src/Storage.cpp src/Storage.h src/Bridge.cpp src/Bridge.h src/SelfTest.cpp src/SelfTest.h)

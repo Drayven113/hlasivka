@@ -81,6 +81,9 @@ juce::var AppSettings::toVar() const
     d->setProperty ("pttEnabled", pttEnabled);
     d->setProperty ("currentProfileId", currentProfileId);
     d->setProperty ("firstRun", firstRun);
+    d->setProperty ("autostart", autostart);
+    d->setProperty ("trayOnClose", trayOnClose);
+    d->setProperty ("globalHotkeys", globalHotkeys);
     d->setProperty ("hotkeys", hotkeys);
     return o;
 }
@@ -100,6 +103,9 @@ AppSettings AppSettings::fromVar (const juce::var& v)
     s.pttEnabled = flag (v, "pttEnabled", false);
     s.currentProfileId = str (v, "currentProfileId");
     s.firstRun = flag (v, "firstRun", true);
+    s.autostart = flag (v, "autostart", false);
+    s.trayOnClose = flag (v, "trayOnClose", true);
+    s.globalHotkeys = flag (v, "globalHotkeys", false);
     if (v.hasProperty ("hotkeys") && v["hotkeys"].getDynamicObject() != nullptr) s.hotkeys = v["hotkeys"];
     return s;
 }

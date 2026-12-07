@@ -4,3 +4,6 @@ build/
 .vs/
 out/
 .cache/
+installer/vbcable/*
+!installer/vbcable/README.txt
+installer/Output/

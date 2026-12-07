@@ -222,6 +222,7 @@ var Bridge::settingsVar() const
     put (s, "ptt", p);
     put (s, "mute", mute); put (s, "bypass", bypass); put (s, "firstRun", settings.firstRun);
     put (s, "hotkeys", settings.hotkeys);
+    put (s, "autostart", settings.autostart); put (s, "tray", settings.trayOnClose); put (s, "globalHotkeys", settings.globalHotkeys);
     return s;
 }
 
@@ -283,6 +284,34 @@ var Bridge::stateVar()
     put (s, "meters", metersVar());
     put (s, "pads", padsVar());
     return s;
+}
+
+void Bridge::runAction (const juce::String& action)
+{
+    auto run = [this] (const char* m, var args) { call (m, args, [] (const var&) {}); };
+    auto o = [] (const char* k, bool v) { auto x = newObj(); put (x, k, v); return x; };
+    if (action == "mute") run ("setMute", o ("on", ! mute));
+    else if (action == "ab") run ("setBypass", o ("on", ! bypass));
+    else if (action == "stopAll") run ("pads.stopAll", newObj());
+    else if (action == "replay")
+        call ("replay.save", newObj(), [this] (const var& r) { if ((bool) r["ok"]) toast ("info", "Uloženo posledních 30 s: " + juce::File (r["path"].toString()).getFileName()); });
+    else if (action == "nextProfile")
+    {
+        const auto list = store.listProfiles();
+        if (list.empty()) return;
+        size_t i = 0;
+        while (i < list.size() && list[i].id != current.id) ++i;
+        auto x = newObj(); put (x, "id", list[(i + 1) % list.size()].id);
+        call ("profiles.load", x, [this] (const var& r) { if ((bool) r["ok"]) toast ("info", "Profil: " + r["profile"]["name"].toString()); });
+    }
+    else if (action.startsWith ("pad:")) { auto x = newObj(); put (x, "id", action.fromFirstOccurrenceOf (":", false, false)); run ("pads.play", x); }
+    emitState();
+}
+
+void Bridge::setPttDown (bool down)
+{
+    auto x = newObj(); put (x, "down", down);
+    call ("setPtt", x, [] (const var&) {});
 }
 
 void Bridge::emitState()
@@ -497,6 +526,7 @@ void Bridge::registerMethods()
         if (has (a, "hotkeys") && a["hotkeys"].getDynamicObject() != nullptr) settings.hotkeys = a["hotkeys"];
         if (has (a, "firstRun")) settings.firstRun = getBool (a, "firstRun", true);
         saveSettings();
+        if (has (a, "hotkeys") && onSystemSettingsChanged) onSystemSettingsChanged();
         auto o = okVar();
         put (o, "settings", settingsVar());
         return o;
@@ -780,6 +810,7 @@ void Bridge::registerMethods()
             n.id = p.id;
             eng.soundboard().update (n);
             persistPads();
+            if (has (a, "hotkey") && onSystemSettingsChanged) onSystemSettingsChanged();
             auto o = okVar(); put (o, "pad", padVar (n));
             return o;
         }
@@ -818,6 +849,55 @@ void Bridge::registerMethods()
         d.startAsProcess();
         return okVar();
     };
+    // ---- system integration (Windows)
+    auto sysReply = [this]
+    {
+        auto o = okVar();
+        put (o, "autostart", settings.autostart); put (o, "tray", settings.trayOnClose); put (o, "globalHotkeys", settings.globalHotkeys);
+           #if JUCE_WINDOWS
+        put (o, "supported", true);
+   #else
+        put (o, "supported", false);
+   #endif
+        return o;
+    };
+    sync["system.get"] = [sysReply] (const var&) { return sysReply(); };
+    sync["system.setAutostart"] = [this, sysReply] (const var& a)
+    {
+       #if JUCE_WINDOWS
+        const bool on = getBool (a, "on", false);
+        const juce::String key = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Hlasivka";
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
+        const bool okReg = on ? juce::WindowsRegistry::setValue (key, "\"" + exe + "\" --minimized") : (juce::WindowsRegistry::deleteValue (key), true);
+        if (! okReg) return fail ("registry", "Nepodařilo se zapsat automatické spouštění do registru.");
+        settings.autostart = on;
+        saveSettings();
+        return sysReply();
+       #else
+        juce::ignoreUnused (a);
+        return fail ("unsupported", "Automatické spouštění je jen ve Windows verzi.");
+       #endif
+    };
+    sync["system.setTray"] = [this, sysReply] (const var& a)
+    {
+        settings.trayOnClose = getBool (a, "on", true); saveSettings();
+        if (onSystemSettingsChanged) onSystemSettingsChanged();
+        return sysReply();
+    };
+    sync["system.setGlobalHotkeys"] = [this, sysReply] (const var& a)
+    {
+        settings.globalHotkeys = getBool (a, "on", false); saveSettings();
+        if (onSystemSettingsChanged) onSystemSettingsChanged();
+        return sysReply();
+    };
+    sync["system.repairAudio"] = [this] (const var&)
+    {
+        auto r = sync["setDevices"] (newObj());  // reopen with the current selection, re-resolving CABLE Input
+        if (r.getDynamicObject() != nullptr && (bool) r["ok"])
+            put (r, "messageCs", eng.vbCableDetected() ? "Zařízení znovu otevřena, VB-CABLE nalezen." : "Zařízení znovu otevřena. VB-CABLE nenalezen, nainstaluj ho z vb-cable.com.");
+        return r;
+    };
+
     sync["about"] = [] (const var&)
     {
         auto o = okVar();

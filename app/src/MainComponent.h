@@ -11,6 +11,7 @@ public:
     MainComponent();
     ~MainComponent() override;
     void resized() override;
+    Bridge& getBridge() { return *bridge; }
 
 private:
     void handleCall (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done);
