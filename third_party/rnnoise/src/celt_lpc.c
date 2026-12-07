@@ -25,13 +25,13 @@
    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
-#ifdef HAVE_CONFIG_H
 #ifdef _MSC_VER
 #include <malloc.h>
 #define alloca _alloca
 #else
 #include <alloca.h>
 #endif
+#ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
 
