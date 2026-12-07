@@ -49,24 +49,24 @@ function eqEditor() {
     const { ctx, w, h: H, dpr } = fitCanvas(c);
     const yOf = (g) => H / 2 - (g / G) * (H / 2 - 12 * dpr);
     ctx.clearRect(0, 0, w, H);
-    ctx.lineWidth = dpr; ctx.font = `${11 * dpr}px Inter`; ctx.fillStyle = '#77748f';
+    ctx.lineWidth = dpr; ctx.font = `${11 * dpr}px Inter`; ctx.fillStyle = '#98a19d';
     for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
-      const x = xOf(f, w); ctx.strokeStyle = '#211f33'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      const x = xOf(f, w); ctx.strokeStyle = '#e3eae7'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
       ctx.fillText(fmt.hz(f).replace(' ', ''), x + 4 * dpr, H - 6 * dpr);
     }
-    for (const g of [-12, -6, 0, 6, 12]) { const y = yOf(g); ctx.strokeStyle = g ? '#211f33' : '#3b3856'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    for (const g of [-12, -6, 0, 6, 12]) { const y = yOf(g); ctx.strokeStyle = g ? '#e3eae7' : '#cfd9d5'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
     const eq = store.params.eq;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2 * dpr) { const y = yOf(Math.max(-G - 3, Math.min(G + 3, eqResponse(eq, fOf(x, w))))); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
     ctx.lineTo(w, H); ctx.lineTo(0, H); ctx.closePath();
-    ctx.fillStyle = 'rgba(111,227,208,.10)'; ctx.fill();
+    ctx.fillStyle = 'rgba(15,165,149,.10)'; ctx.fill();
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2 * dpr) { const y = yOf(Math.max(-G - 3, Math.min(G + 3, eqResponse(eq, fOf(x, w))))); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    ctx.strokeStyle = eq.on ? '#6fe3d0' : '#5f5c7a'; ctx.lineWidth = 2 * dpr; ctx.stroke();
+    ctx.strokeStyle = eq.on ? '#0fa595' : '#98a19d'; ctx.lineWidth = 2 * dpr; ctx.stroke();
     handles().forEach((p, i) => {
       const x = xOf(p.f, w), y = yOf(p.g), r = (i === hover || (drag && drag.i === i) ? 8 : 6) * dpr;
-      ctx.fillStyle = p.off ? '#3b3856' : i === 0 ? '#eeeaf8' : '#b9a4ff';
-      ctx.strokeStyle = '#13121f'; ctx.lineWidth = 2 * dpr;
+      ctx.fillStyle = p.off ? '#cfd9d5' : i === 0 ? '#151816' : '#7c6cf2';
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * dpr;
       ctx.beginPath(); ctx.roundRect(x - r, y - r, 2 * r, 2 * r, 3 * dpr); ctx.fill(); ctx.stroke();
     });
   }
@@ -192,8 +192,8 @@ function voicePrint() {
   const c = h('canvas', { 'aria-hidden': 'true' });
   const note = h('b', {}, '–'), lufs = h('b', { class: 'num' }, '–');
   const key = (col, t) => h('span', { class: 'k' }, h('i', { style: 'background:' + col }), t);
-  const box = h('div', { class: 'print' }, c, h('div', { class: 'cap' }, h('h3', { style: 'color:var(--ink);font-size:15px' }, 'Otisk hlasu'),
-    key('#b9a4ff', 'Syrový mikrofon'), key('#6fe3d0', 'Po úpravě'), h('span', { style: 'margin-left:auto' }, 'Tón ', note), h('span', {}, lufs)));
+  const box = h('div', { class: 'print' }, c, h('div', { class: 'cap' }, h('h3', {}, 'Otisk hlasu'),
+    key('#7c6cf2', 'Syrový mikrofon'), key('#0fa595', 'Po úpravě'), h('span', { style: 'margin-left:auto' }, 'Tón ', note), h('span', {}, lufs)));
   const N = 420, hist = [];
   let last = { midi: 0 };
   live.subs.pitch.add((p) => { last = p; note.textContent = p.midi ? p.noteCs || noteName(p.midi) : '–'; });
@@ -213,13 +213,13 @@ function voicePrint() {
       hist.forEach((s, i) => ctx.lineTo(w - (hist.length - i) * dx, mid + sign * lv(s[key]) * amp));
       ctx.lineTo(w, mid); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
     };
-    ribbon('inL', 'rgba(185,164,255,.32)', 1);
-    ribbon('outL', 'rgba(111,227,208,.55)', -1);
-    ctx.fillStyle = 'rgba(238,234,248,.12)'; ctx.fillRect(0, mid, w, dpr);
-    hist.forEach((s, i) => { if (s.hot) { ctx.fillStyle = '#ff5a4a'; ctx.fillRect(w - (hist.length - i) * dx, mid - amp - 4 * dpr, Math.ceil(dx), 3 * dpr); } });
+    ribbon('inL', 'rgba(124,108,242,.22)', 1);
+    ribbon('outL', 'rgba(15,165,149,.45)', -1);
+    ctx.fillStyle = 'rgba(21,24,22,.12)'; ctx.fillRect(0, mid, w, dpr);
+    hist.forEach((s, i) => { if (s.hot) { ctx.fillStyle = '#ef4444'; ctx.fillRect(w - (hist.length - i) * dx, mid - amp - 4 * dpr, Math.ceil(dx), 3 * dpr); } });
     // pitch line in the top band
     const top = 44 * dpr, bot = mid - amp - 10 * dpr, yOf = (m) => bot - ((m - 40) / 40) * (bot - top);
-    ctx.lineWidth = 2 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(238,234,248,.85)';
+    ctx.lineWidth = 2 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#151816';
     ctx.beginPath(); let pen = false;
     hist.forEach((s, i) => { const x = w - (hist.length - i) * dx; if (!s.midi) { pen = false; return; } const y = yOf(Math.max(40, Math.min(80, s.midi))); pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; });
     ctx.stroke();

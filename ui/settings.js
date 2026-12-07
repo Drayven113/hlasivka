@@ -4,7 +4,7 @@ import { h, fmt, fader, toggle, seg, select, toast } from './widgets.js';
 const LIBS = [
   ['JUCE 9', 'Starter licence', 'https://juce.com'], ['RNNoise', 'BSD-3-Clause', 'https://github.com/xiph/rnnoise'],
   ['libebur128', 'MIT', 'https://github.com/jiixyj/libebur128'], ['Signalsmith Stretch', 'MIT', 'https://github.com/Signalsmith-Audio/signalsmith-stretch'],
-  ['Inter, Familjen Grotesk', 'SIL Open Font License 1.1', 'https://fonts.google.com'], ['VB-CABLE (VB-Audio)', 'Donationware, samostatná instalace', 'https://vb-cable.com'],
+  ['Urbanist', 'SIL Open Font License 1.1', 'https://fonts.google.com/specimen/Urbanist'], ['VB-CABLE (VB-Audio)', 'Donationware, samostatná instalace', 'https://vb-cable.com'],
 ];
 const HOTKEYS = [['mute', 'Ztlumit / zapnout mikrofon'], ['ab', 'Porovnání A/B'], ['nextProfile', 'Další profil'], ['replay', 'Uložit posledních 30 s'], ['stopAll', 'Zastavit všechny zvuky'], ['ptt', 'Push-to-talk (držet)']];
 
@@ -84,7 +84,7 @@ export default {
     }
 
     aboutCard.append(h('h2', {}, 'O aplikaci'), h('p', { class: 'muted' }, 'Hlasivka ' + store.state.version + '. Osobní projekt Filipa Odvody. Všechno zpracování běží lokálně: žádný cloud, žádný účet.'),
-      h('ul', { class: 'guide', style: 'list-style:none;padding:0' }, ...LIBS.map(([n, l, u]) => h('li', {}, h('a', { href: u, target: '_blank', rel: 'noopener', style: 'color:var(--lav)' }, n), ' · ', l))));
+      h('ul', { class: 'guide', style: 'list-style:none;padding:0' }, ...LIBS.map(([n, l, u]) => h('li', {}, h('a', { href: u, target: '_blank', rel: 'noopener', style: 'color:var(--lav)' }, n), ', ', l))));
 
     el.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Nastavení'), h('p', {}, 'Zařízení, odposlech, virtuální mikrofon a systémová integrace.'))),
       h('div', { class: 'set' }, devCard, monCard, cableCard, sysCard, keysCard, aboutCard));

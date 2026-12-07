@@ -2,7 +2,7 @@ import { store, call, live } from './app.js';
 import { h, fmt, fader, toggle, toast, modal } from './widgets.js';
 
 // 16 pad colours: deep, desaturated tones that keep white text readable.
-const COLOURS = ['#3a3270', '#5b2f5e', '#1f4f5c', '#1f5a4f', '#5c4a24', '#5a2a35', '#2a3f73', '#4a3a86', '#6e3352', '#2f5770', '#2d6650', '#6b5530', '#61402a', '#1f5f63', '#3d3a5c', '#563a7a'];
+const COLOURS = ['#e7e3ff', '#ffe4d6', '#dbeafe', '#d8f3ee', '#fef3c7', '#fde2e4', '#e0f2fe', '#ede9fe', '#fce7f3', '#dcfce7', '#ccfbf1', '#fff1d6', '#f5e6da', '#e2f0ea', '#eceff1', '#f0e7ff'];
 
 export default {
   mount(el) {
@@ -30,7 +30,7 @@ export default {
       const toB = toggle({ label: 'Do mikrofonu', checked: p.destinations.broadcast }), toM = toggle({ label: 'Do sluchátek', checked: p.destinations.monitor }), loop = toggle({ label: 'Smyčka', checked: p.loop });
       const cols = h('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Barva' });
       let colour = p.colour;
-      COLOURS.forEach((c, i) => cols.append(h('button', { type: 'button', role: 'radio', 'aria-checked': String(i === colour), 'aria-label': 'Barva ' + (i + 1), style: `all:unset;cursor:pointer;width:24px;height:24px;border-radius:6px;background:${c};outline:${i === colour ? '2px solid #6fe3d0' : '0'};outline-offset:2px`, onclick: (e) => { colour = i; [...cols.children].forEach((b, j) => { b.style.outline = j === i ? '2px solid #6fe3d0' : '0'; b.setAttribute('aria-checked', String(j === i)); }); } })));
+      COLOURS.forEach((c, i) => cols.append(h('button', { type: 'button', role: 'radio', 'aria-checked': String(i === colour), 'aria-label': 'Barva ' + (i + 1), style: `all:unset;cursor:pointer;width:24px;height:24px;border-radius:6px;background:${c};outline:${i === colour ? '2px solid #151816' : '0'};outline-offset:2px`, onclick: (e) => { colour = i; [...cols.children].forEach((b, j) => { b.style.outline = j === i ? '2px solid #151816' : '0'; b.setAttribute('aria-checked', String(j === i)); }); } })));
       modal('Upravit zvuk', h('div', { class: 'stack' }, h('label', { class: 'field' }, 'Název', name), h('label', { class: 'field' }, 'Klávesová zkratka (v aplikaci; globálně ve Windows po zapnutí v Nastavení)', hk), gain,
         h('div', { class: 'row' }, h('label', { class: 'chip' }, toB, 'Do mikrofonu'), h('label', { class: 'chip' }, toM, 'Do sluchátek'), h('label', { class: 'chip' }, loop, 'Smyčka')), cols),
       [['Odebrat', 'ghost', async () => { const r = await call('pads.remove', { id: p.id }); if (r.ok) { store.state.pads = r.pads; render(); } }],
@@ -55,7 +55,7 @@ export default {
             h('span', { class: 'chip' }, [p.destinations.broadcast && 'Mikrofon', p.destinations.monitor && 'Sluchátka'].filter(Boolean).join(' + ') || 'Nikam'),
             h('button', { class: 'btn ghost small', onclick: () => edit(p) }, 'Upravit'))));
         return pad;
-      }), h('button', { class: 'pad', style: 'all:unset;cursor:pointer;border:1px dashed var(--line2);border-radius:12px;display:grid;place-items:center;min-height:140px;color:var(--mute)', onclick: add }, '+ Přidat zvuk'));
+      }), h('button', { class: 'pad', style: 'all:unset;cursor:pointer;border:2px dashed var(--line2);border-radius:18px;display:grid;place-items:center;min-height:140px;color:var(--mute)', onclick: add }, '+ Přidat zvuk'));
     }
     live.subs.meters.add((m) => {
       if (el.offsetParent === null) return;

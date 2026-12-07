@@ -8,6 +8,7 @@ Hlasivka je osobní hlasová aplikace pro Windows. Ze 3 minut testu s tebou nast
 
 - **Asistent (kalibrace).** Změří hlasitost, šum místnosti, barvu hlasu, sykavky, výbušné hlásky a u zpěvu i rozsah. Pak nastaví zesílení, gate, odšumění (spektrální odšumovač naučený na tvůj šum + RNNoise), EQ podle cílové křivky, de-esser, de-plosive a kompresi na −16 LUFS. Výsledek ověří na tvé nahrávce a česky vysvětlí, co udělal.
 - **Studio.** Celý řetězec jako karty: Vstup → Gate → Odšumění → De-plosive → EQ → De-esser → Kompresor → Saturace → Efekty → Limiter → Výstup. U každé je živý měřák, EQ jde ladit tažením bodů a A/B porovná původní a upravený hlas. Nahoře je „otisk hlasu“, tedy živá stopa výšky a síly hlasu.
+- **Mixer.** Kanály Master, Média, Chat a Mic s vertikálními fadery, měřáky, mute a ChatMixem jako v SteelSeries Sonar. Média a Chat jdou přes VB-CABLE A+B; zařízení si ve Windows přejmenuješ na „Hlasivka Media/Chat/Mic“. Návod je přímo v Mixeru.
 - **Profily.** Zpěv, Mluvení, Stream a libovolné vlastní, včetně naučeného šumu místnosti.
 - **Efekty.** Autotune (tónina, stupnice, rychlost dotažení), harmonizér se 2 hlasy, ladění s formantem, dozvuk (pokoj, sál, plate) a hlasové efekty: robot, rádio, telefon, megafon, bitcrush a démon.
 - **Soundboard.** Zvuky do mikrofonu a/nebo do sluchátek na klávesu, při přehrávání ztiší hlas. Instant Replay uloží posledních 30 s.
@@ -60,7 +61,7 @@ UI je obyčejné HTML/JS v `ui/`. Můžeš ho vyvíjet v prohlížeči s ukázko
 - `app/`: JUCE 9 (audio zařízení, druhý výstup s kompenzací driftu, soundboard, nahrávání, úložiště, most do UI, lišta, zkratky).
 - `ui/`: webové UI ve WebView2, vlastní písma, bez frameworku.
 
-Licence knihoven: JUCE (Starter), RNNoise (BSD-3), libebur128 (MIT), Signalsmith Stretch a Linear (MIT), písma Inter a Familjen Grotesk (OFL 1.1). VB-CABLE je samostatný produkt VB-Audio (donationware).
+Licence knihoven: JUCE (Starter), RNNoise (BSD-3), libebur128 (MIT), Signalsmith Stretch a Linear (MIT), písma Urbanist (OFL 1.1). VB-CABLE je samostatný produkt VB-Audio (donationware).
 
 ## Co v1 ještě neumí
 

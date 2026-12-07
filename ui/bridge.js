@@ -58,13 +58,14 @@ function makeMock() {
     { id: 'p3', name: 'Ba dum tss', file: 'rimshot.wav', gainDb: -4, destinations: { broadcast: true, monitor: false }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: '', colour: 12, playing: false },
   ];
   const settings = { monitor: { enabled: false, volumeDb: -6, source: 'direct' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
-  const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'CABLE Input (VB-Audio Virtual Cable)', lowLatency: false, bufferSamples: 0 };
+  const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'Hlasivka Mic (VB-Audio Virtual Cable)', lowLatency: false, bufferSamples: 0 };
   const profileObj = (id) => ({ ...profiles.find((p) => p.id === id), createdIso: '2026-12-07T18:00:00Z', micNote: '', params: clone(paramsById[id]) });
-  const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Exclusive Mode)' : 'Windows Audio', denoiserActive: true });
+  const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Exclusive Mode)' : 'Windows Audio', denoiserActive: true, mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice });
+  const mixer = { mediaDevice: 'CABLE-B Output (VB-Audio Cable B)', chatDevice: 'CABLE-A Output (VB-Audio Cable A)', mediaDb: -6, chatDb: 0, micDb: 0, masterDb: -3, chatMix: 0.2, mediaMute: false, chatMute: false, masterMute: false };
   let meters = {};
   const state = () => ({ version: '1.0.0-mock', running: true, vbcableDetected: true,
-    devices: { types: ['Windows Audio', 'Windows Audio (Exclusive Mode)'], currentType: latency().deviceType, inputs: ['Mikrofon (USB Audio Device)', 'Mikrofon (Realtek Audio)'], outputs: ['Sluchátka (Realtek Audio)', 'Reproduktory (Realtek Audio)', 'CABLE Input (VB-Audio Virtual Cable)'] },
-    selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty: false, latency: latency(), meters, pads: clone(pads) });
+    devices: { types: ['Windows Audio', 'Windows Audio (Exclusive Mode)'], currentType: latency().deviceType, inputs: ['Mikrofon (USB Audio Device)', 'Mikrofon (Realtek Audio)', 'CABLE-A Output (VB-Audio Cable A)', 'CABLE-B Output (VB-Audio Cable B)'], outputs: ['Sluchátka (Realtek Audio)', 'Reproduktory (Realtek Audio)', 'Hlasivka Mic (VB-Audio Virtual Cable)', 'Hlasivka Chat (VB-Audio Cable A)', 'Hlasivka Media (VB-Audio Cable B)'] },
+    selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty: false, latency: latency(), meters, pads: clone(pads), mixer: clone(mixer) });
 
   // live meters + pitch, a slowly "talking" fake voice
   let t = 0;
@@ -76,7 +77,7 @@ function makeMock() {
     meters = { inputPeakDb: inPk, inputRmsDb: inPk - 9, gateOpen: voiced, gateGainDb: voiced ? 0 : -25, denoiseVad: voiced ? 0.9 : 0.05,
       deesserReductionDb: voiced && Math.random() > 0.8 ? 3 + Math.random() * 3 : 0, compGainReductionDb: voiced ? talk * 7 : 0, limiterReductionDb: talk > 0.95 ? 1.2 : 0,
       outputPeakDb: settings.mute ? -120 : inPk + 8, outputMomentaryLufs: voiced ? -16 - Math.random() * 2 : -40, outputShortTermLufs: -16.4,
-      monitorPeakDb: settings.monitor.enabled ? inPk : -120, broadcastPeakDb: settings.mute ? -120 : inPk + 8, secondaryUnderruns: 0, cpuPercent: 6 + Math.random(),
+      monitorPeakDb: settings.monitor.enabled ? inPk : -120, mediaPeakDb: mixer.mediaDevice && !mixer.mediaMute ? -18 + Math.sin(t * 3.1) * 6 + Math.random() * 3 + mixer.mediaDb : -120, chatPeakDb: mixer.chatDevice && !mixer.chatMute && Math.sin(t * 0.9) > 0 ? -16 + Math.random() * 8 + mixer.chatDb : -120, broadcastPeakDb: settings.mute ? -120 : inPk + 8, secondaryUnderruns: 0, cpuPercent: 6 + Math.random(),
       monitorLatencyMs: latency().monitorLatencyMs, broadcastLatencyMs: 31.2, padsPlaying: pads.filter((p) => p.playing).map((p) => p.id), muted: settings.mute };
     emit('meters', meters);
     const midi = voiced ? 57 + Math.sin(t * 0.7) * 3 + Math.sin(t * 34) * 0.12 : 0;
@@ -136,6 +137,7 @@ function makeMock() {
     'pads.stopAll': () => { pads.forEach((p) => { p.playing = false; }); return ok(); },
     'replay.save': () => ok({ path: 'C:\\Users\\Filip\\AppData\\Roaming\\Hlasivka\\replays\\Hlasivka-2026-12-07-203000.wav' }),
     openFolder: () => ok(),
+    'mixer.set': (a) => { Object.assign(mixer, a); return ok({ mixer: clone(mixer), mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice }); },
     'system.get': () => ok({ autostart: false, tray: true, globalHotkeys: true, supported: true }),
     'system.setAutostart': (a) => ok({ autostart: !!a.on }),
     'system.setTray': (a) => ok({ tray: !!a.on }),

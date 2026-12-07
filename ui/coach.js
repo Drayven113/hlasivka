@@ -57,11 +57,11 @@ export default {
       ctx.clearRect(0, 0, w, H);
       for (let m = lo; m <= hi; m++) {
         const y = yOf(m), black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
-        ctx.fillStyle = black ? '#141322' : '#191828'; ctx.fillRect(0, y - H / 28, w, H / 14);
-        ctx.fillStyle = '#5f5c7a'; ctx.font = `${10 * dpr}px Inter`; ctx.fillText(noteName(m), 6 * dpr, y + 3 * dpr);
+        ctx.fillStyle = black ? '#eef3f1' : '#f4f7f6'; ctx.fillRect(0, y - H / 28, w, H / 14);
+        ctx.fillStyle = '#98a19d'; ctx.font = `${10 * dpr}px Inter`; ctx.fillText(noteName(m), 6 * dpr, y + 3 * dpr);
       }
       const dx = w / 300;
-      ctx.lineWidth = 3 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#6fe3d0';
+      ctx.lineWidth = 3 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#0fa595';
       ctx.beginPath(); let pen = false;
       trace.forEach((m, i) => { const x = w - (trace.length - i) * dx; if (!m) { pen = false; return; } const y = yOf(m); pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; });
       ctx.stroke();
@@ -81,7 +81,7 @@ export default {
         S(b.lowMidi && b.highMidi ? noteName(b.lowMidi) + '–' + noteName(b.highMidi) : '—', 'Rozsah'),
         S((b.weekSessions ?? 0) + ' / 3', 'Tréninky tento týden'));
       const pts = (r.sessions || []).filter((s) => s.exercise === 'S3' && s.score != null).slice(-20).map((s) => s.score);
-      spark.replaceChildren(pts.length > 1 ? h('div', { html: `<svg viewBox="0 0 200 48" width="100%" height="56" role="img" aria-label="Trend skóre trefy tónu"><polyline fill="none" stroke="#6fe3d0" stroke-width="2" stroke-linejoin="round" points="${pts.map((v, i) => `${(i / (pts.length - 1)) * 196 + 2},${46 - (v / 100) * 44}`).join(' ')}"/></svg>` }) : h('p', { class: 'note' }, 'Trend se ukáže po pár trénincích trefy tónu.'));
+      spark.replaceChildren(pts.length > 1 ? h('div', { html: `<svg viewBox="0 0 200 48" width="100%" height="56" role="img" aria-label="Trend skóre trefy tónu"><polyline fill="none" stroke="#0fa595" stroke-width="2" stroke-linejoin="round" points="${pts.map((v, i) => `${(i / (pts.length - 1)) * 196 + 2},${46 - (v / 100) * 44}`).join(' ')}"/></svg>` }) : h('p', { class: 'note' }, 'Trend se ukáže po pár trénincích trefy tónu.'));
       lastT1 = r.baseline;
     }
 

@@ -4,6 +4,7 @@ import studio from './studio.js';
 import assistant from './assistant.js';
 import effects from './effects.js';
 import pads from './pads.js';
+import mixer from './mixer.js';
 import coach from './coach.js';
 import settings from './settings.js';
 
@@ -47,6 +48,7 @@ hlas.on('toast', (t) => toast(t.kind || 'info', t.textCs));
 // ---------------------------------------------------------------- shell ------------------------------------------------
 const VIEWS = [
   ['studio', 'Studio', '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><rect x="14" y="4" width="4" height="4" rx="1"/><rect x="8" y="10" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/>', studio],
+  ['mixer', 'Mixer', '<path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="13" width="5" height="3" rx="1.5"/><rect x="9.5" y="7" width="5" height="3" rx="1.5"/><rect x="15.5" y="11" width="5" height="3" rx="1.5"/>', mixer],
   ['asistent', 'Asistent', '<path d="M4 20 15 9"/><path d="M14 4v3M18.5 5.5l-2 2M20 10h-3M12 7l1-1M17 12l1 1"/>', assistant],
   ['efekty', 'Efekty', '<path d="M3 12h3l3-7 4 14 3-9 2 2h3"/>', effects],
   ['soundboard', 'Soundboard', '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>', pads],
@@ -117,7 +119,7 @@ function topBar() {
 async function boot() {
   const root = $('#app');
   const side = h('nav', { class: 'side', 'aria-label': 'Hlavní navigace' },
-    h('div', { class: 'brand' }, h('span', { html: '<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="11" width="3.5" height="6" rx="1.75" fill="#9580f0"/><rect x="9" y="6" width="3.5" height="16" rx="1.75" fill="#b9a4ff"/><rect x="15" y="3" width="3.5" height="22" rx="1.75" fill="#6fe3d0"/><rect x="21" y="9" width="3.5" height="10" rx="1.75" fill="#ff5a4a"/></svg>' }), h('b', {}, 'Hlasivka')));
+    h('div', { class: 'brand' }, h('span', { html: '<svg width="34" height="34" viewBox="0 0 34 34" aria-label="Hlasivka" role="img"><rect width="34" height="34" rx="17" fill="#151816"/><rect x="8" y="14" width="3" height="6" rx="1.5" fill="#7c6cf2"/><rect x="13" y="10" width="3" height="14" rx="1.5" fill="#fff"/><rect x="18" y="8" width="3" height="18" rx="1.5" fill="#0fa595"/><rect x="23" y="12" width="3" height="10" rx="1.5" fill="#fff"/></svg>' })));
   const main = h('div', { class: 'main' }, topBar());
   for (const [id, label, ico, view] of VIEWS) {
     navBtns[id] = h('button', { class: 'nav', onclick: () => go(id), title: label, html: icon(ico) });

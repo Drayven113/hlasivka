@@ -45,7 +45,9 @@ juce::StringArray AudioEngine::outputNames() const
 
 juce::String AudioEngine::findCableInput (const juce::StringArray& outs)
 {
-    for (auto& n : outs) if (n.containsIgnoreCase ("CABLE Input")) return n;
+    // Matches the stock name and a renamed endpoint ("Hlasivka Mic (VB-Audio Virtual Cable)"), never Cable A/B.
+    for (auto& n : outs) if (n.containsIgnoreCase ("CABLE Input") && ! n.containsIgnoreCase ("CABLE-")) return n;
+    for (auto& n : outs) if (n.containsIgnoreCase ("(VB-Audio Virtual Cable)") || n.containsIgnoreCase ("Hlasivka Mic")) return n;
     return {};
 }
 
