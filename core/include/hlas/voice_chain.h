@@ -45,6 +45,7 @@ class VoiceChain {
 
   Denoiser& denoiser() { return denoiser_; }  // control thread: learnProfile / setProfile
   ChainMeters meters;
+  const EffectsMeters& effectsMeters() const { return effects_.meters; }  // detected pitch for the tuner UI
 
  private:
   void processChunk(float* data, int n);

@@ -1,0 +1,92 @@
+#include "hlas/fx/reverb.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace hlas {
+namespace {
+constexpr int kBase48[8] = {1087, 1283, 1427, 1597, 1759, 1933, 2083, 2269};  // ~22..47 ms at 48 kHz, mutually near-coprime
+constexpr float kTapA[8] = {1, -1, 1, 1, -1, 1, -1, -1};
+constexpr float kTapB[8] = {1, 1, -1, 1, 1, -1, -1, 1};
+float typeScale(ReverbType t) { return t == ReverbType::Hall ? 1.6f : t == ReverbType::Plate ? 0.6f : 0.9f; }
+constexpr float kMaxScale = 1.6f;
+}  // namespace
+
+void Reverb::prepare(double sampleRate, int /*maxBlock*/) {
+  sr_ = sampleRate;
+  for (int i = 0; i < kLines; ++i)
+    line_[i].assign(static_cast<size_t>(std::ceil(kBase48[i] * kMaxScale * sr_ / 48000.0)) + 8, 0.0f);
+  pre_.assign(static_cast<size_t>(sr_ * 0.2) + 8, 0.0f);
+  hp_.prepare(sr_, 0); hp_.setHighpass(200.0, 0.707);
+  lp8_.prepare(sr_, 0); lp8_.setLowpass(std::min(8000.0, 0.45 * sr_), 0.707);
+  mixStep_ = static_cast<float>(1.0 / (0.05 * sr_));
+  laidOut_ = false;
+  layout();
+  reset();
+}
+
+void Reverb::reset() {
+  for (auto& l : line_) std::fill(l.begin(), l.end(), 0.0f);
+  std::fill(pre_.begin(), pre_.end(), 0.0f);
+  std::fill(lp_, lp_ + kLines, 0.0f);
+  std::fill(pos_, pos_ + kLines, 0);
+  prePos_ = 0;
+  mixCur_ = 0.0f;
+  hp_.reset(); lp8_.reset();
+}
+
+void Reverb::layout() {
+  for (int i = 0; i < kLines; ++i) {
+    int l = static_cast<int>(std::lround(kBase48[i] * typeScale(p_.type) * sr_ / 48000.0)) | 1;
+    len_[i] = std::clamp(l, 8, static_cast<int>(line_[i].size()) - 1);
+  }
+  layoutType_ = p_.type;
+  laidOut_ = true;
+}
+
+void Reverb::setParams(const EffectsParams::Reverb& p) {
+  const bool typeChanged = !laidOut_ || p.type != layoutType_;
+  p_ = p;
+  if (typeChanged) { layout(); for (auto& l : line_) std::fill(l.begin(), l.end(), 0.0f); std::fill(pos_, pos_ + kLines, 0); }
+  // RT60 = sizeS: a line of d samples loses 60 dB over sizeS seconds -> gain 10^(-3 d / (sr * RT60))
+  for (int i = 0; i < kLines; ++i) g_[i] = std::pow(10.0f, static_cast<float>(-3.0 * len_[i] / (sr_ * std::max(0.05f, p_.sizeS))));
+  damp_ = 0.05f + 0.6f * p_.damping;
+  preLen_ = std::clamp(static_cast<int>(p_.preDelayMs * 0.001 * sr_), 0, static_cast<int>(pre_.size()) - 1);
+}
+
+void Reverb::process(float* d, int n) {
+  const float target = p_.on ? p_.mix : 0.0f;
+  if (mixCur_ <= 0.0f && target <= 0.0f) {
+    if (laidOut_ && lp_[0] != 0.0f) reset();  // tail finished: clear so the next activation starts clean
+    return;
+  }
+  for (int s = 0; s < n; ++s) {
+    mixCur_ = mixCur_ < target ? std::min(target, mixCur_ + mixStep_) : std::max(target, mixCur_ - mixStep_);
+    const float dry = d[s];
+    // pre-delay
+    pre_[static_cast<size_t>(prePos_)] = hp_.processSample(dry);
+    int rp = prePos_ - preLen_;
+    if (rp < 0) rp += static_cast<int>(pre_.size());
+    const float x = pre_[static_cast<size_t>(rp)] * 0.5f;
+    if (++prePos_ == static_cast<int>(pre_.size())) prePos_ = 0;
+
+    float y[kLines], f[kLines], sum = 0.0f, oa = 0.0f, ob = 0.0f;
+    for (int i = 0; i < kLines; ++i) {
+      y[i] = line_[i][static_cast<size_t>(pos_[i])];
+      lp_[i] = (1.0f - damp_) * y[i] + damp_ * lp_[i];
+      f[i] = g_[i] * lp_[i];
+      sum += f[i];
+      oa += kTapA[i] * y[i]; ob += kTapB[i] * y[i];
+    }
+    const float h = sum * 0.25f;  // Householder: I - (2/N) 1 1^T
+    for (int i = 0; i < kLines; ++i) {
+      line_[i][static_cast<size_t>(pos_[i])] = f[i] - h + x * (i & 1 ? -1.0f : 1.0f);
+      if (++pos_[i] >= len_[i]) pos_[i] = 0;
+    }
+    const float wet = lp8_.processSample((oa + ob) * 0.18f);
+    d[s] = dry + mixCur_ * (wet - dry);
+  }
+  if (!std::isfinite(lp_[0])) reset();  // belt and braces
+}
+
+}  // namespace hlas

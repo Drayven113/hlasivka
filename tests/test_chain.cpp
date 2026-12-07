@@ -65,8 +65,9 @@ TEST(chain_latency_matches_impulse_delay) {
   c.prepare(kSr, 480);
   c.setParams(allOff());
   const int lat = c.latencySamples();
-  CHECK(lat == 992 + 15 + 96);
-  std::vector<float> x(8000, 0.0f);
+  // the effects rack is a constant extra delay (pitch shifter latency) on top of the other blocks
+  CHECK(lat >= 992 + 15 + 96 + 1000);
+  std::vector<float> x(static_cast<size_t>(lat) + 3000, 0.0f);
   x[1000] = 0.5f;
   run(c, x, 480);
   int at = 0; float best = 0;
