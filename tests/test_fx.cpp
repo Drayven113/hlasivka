@@ -25,6 +25,18 @@ double medianHz(const std::vector<float>& x, double t0, double t1) {
 }
 }  // namespace
 
+// Voice-like test tone: 8 harmonics. The low-latency (25 ms) shifter pulls a PURE sine toward its input bin
+// (tens of cents of error for sub-semitone shifts), which a harmonic signal does not show, so the autotune tests
+// use this instead of a sine.
+static std::vector<float> harmonic(double f0, int n) {
+  std::vector<float> v(n, 0.0f);
+  for (int k = 1; k <= 8; ++k) {
+    auto h = sine(f0 * k, 0.25 / k, n);
+    for (int i = 0; i < n; ++i) v[i] += h[i];
+  }
+  return v;
+}
+
 TEST(autotune_snaps_450hz_to_a440_c_major) {
   EffectsRack r;
   r.prepare(kSr, 480);
@@ -32,7 +44,7 @@ TEST(autotune_snaps_450hz_to_a440_c_major) {
   p.autotune.on = true; p.autotune.key = 0; p.autotune.scale = AutotuneScale::Major;
   p.autotune.retuneMs = 0.0f; p.autotune.amount = 1.0f;
   r.setParams(p);
-  auto x = sine(450.0, 0.5, 144000);
+  auto x = harmonic(450.0, 144000);
   for (size_t i = 0; i < x.size(); i += 480) r.process(x.data() + i, 480);
   CHECK_NEAR(medianHz(x, 2.0, 2.9), 440.0, 5.0);
   CHECK(r.meters.voiced.load());
@@ -72,23 +84,31 @@ TEST(rack_pitch_effect_and_harmonizer) {
   CHECK(toneHarm > -20.0);
 }
 
-TEST(rack_latency_constant_and_dry_when_off) {
+TEST(rack_latency_zero_when_off_and_shifter_latency_when_pitch_based) {
   EffectsRack r;
   r.prepare(kSr, 256);
-  const int L = r.latencySamples();
-  CHECK(L > 1000);
-  EffectsParams off;
-  r.setParams(off);
-  std::vector<float> x(L + 3000, 0.0f);
+  const int L = r.shifterLatencySamples();
+  CHECK(L > 400 && L <= 2400);
+  EffectsParams p;
+  p.reverb.on = true; p.voiceFx.type = VoiceFxType::Robot; p.pitch.on = true; p.pitch.semitones = 0.0f;
+  r.setParams(p);
+  CHECK(r.latencySamples() == 0);  // reverb, non-pitch FX and pitch with nothing to shift add no delay
+  p.reverb.on = false; p.voiceFx.type = VoiceFxType::None;
+  r.setParams(p);
+  // dry when off: an impulse comes out undelayed
+  std::vector<float> x(4000, 0.0f);
   x[50] = 0.7f;
-  auto y = x;
-  for (size_t i = 0; i < x.size(); i += 100) r.process(y.data() + i, int(std::min<size_t>(100, x.size() - i)));
-  CHECK_NEAR(y[50 + L], 0.7f, 1e-6);
-  EffectsParams all;
-  all.pitch.on = all.autotune.on = all.reverb.on = true; all.harmonizer.on = true;
-  all.harmonizer.voices[0].on = true; all.voiceFx.type = VoiceFxType::Demon;
-  r.setParams(all);
-  CHECK(r.latencySamples() == L);
+  for (size_t i = 0; i < x.size(); i += 100) r.process(x.data() + i, 100);
+  CHECK_NEAR(x[50], 0.7f, 1e-6);
+  for (int which = 0; which < 4; ++which) {
+    EffectsParams q;
+    if (which == 0) { q.pitch.on = true; q.pitch.semitones = 5.0f; }
+    if (which == 1) q.autotune.on = true;
+    if (which == 2) { q.harmonizer.on = true; q.harmonizer.voices[0].on = true; }
+    if (which == 3) q.voiceFx.type = VoiceFxType::Demon;
+    r.setParams(q);
+    CHECK(r.latencySamples() == L);
+  }
 }
 
 TEST(rack_toggling_everything_in_random_blocks_stays_finite) {
@@ -193,16 +213,59 @@ TEST(voice_fx_all_types_finite_and_radio_cuts_lows) {
   CHECK(toneDb(mid, 1000.0, 24000, 48000) > toneDb(lo, 100.0, 24000, 48000) + 12.0);
 }
 
-TEST(chain_with_effects_has_constant_latency_and_bypass_alignment) {
+TEST(chain_latency_follows_effects_and_bypass_stays_aligned) {
   VoiceChain c;
   c.prepare(kSr, 480);
   ChainParams p;
   const int L0 = c.latencySamples();
-  p.effects.reverb.on = p.effects.pitch.on = p.effects.autotune.on = true;
+  p.effects.reverb.on = true;
+  c.setParams(p);
+  CHECK(c.latencySamples() == L0);  // reverb adds nothing
+  EffectsRack probe;
+  probe.prepare(kSr, 480);
+  const int L = probe.shifterLatencySamples();
+  p.effects.pitch.on = true; p.effects.pitch.semitones = 4.0f;
+  c.setParams(p);
+  CHECK(c.latencySamples() == L0 + L);
+  p.effects.pitch.on = false; p.effects.reverb.on = false;
   c.setParams(p);
   CHECK(c.latencySamples() == L0);
-  CHECK(L0 >= c.latencySamples());
-  auto x = sine(300.0, 0.3, 48000);
-  for (int i = 0; i < 48000; i += 480) c.process(x.data() + i, 480);
-  CHECK(finiteAll(x));
+
+  // bypass output == input delayed by the current latency, in both states
+  for (int state = 0; state < 2; ++state) {
+    p.effects.pitch.on = state == 1;
+    c.setParams(p);
+    c.setBypassAll(true);
+    auto x = sine(300.0, 0.3, 48000);
+    auto src = x;
+    for (int i = 0; i < 48000; i += 480) c.process(x.data() + i, 480);
+    const int lat = c.latencySamples();
+    double e = 0;
+    for (int i = 30000; i < 40000; ++i) e = std::max(e, std::fabs(double(x[i]) - src[i - lat]));
+    CHECK(e < 1e-4);
+    c.setBypassAll(false);
+  }
+}
+
+TEST(chain_toggling_pitch_effect_has_no_clicks) {
+  for (int bypass = 0; bypass < 2; ++bypass) {
+    VoiceChain c;
+    c.prepare(kSr, 480);
+    ChainParams p;
+    p.gate.on = p.denoise.on = p.deplosive.on = p.eq.on = p.deesser.on = p.comp.on = false;
+    p.limiter.on = false;
+    c.setParams(p);
+    c.setBypassAll(bypass == 1);
+    auto x = sine(200.0, 0.3, 48000 * 3);
+    for (int i = 0; i < int(x.size()); i += 480) {
+      if (i / 480 % 100 == 50) { p.effects.autotune.on = !p.effects.autotune.on; p.effects.autotune.retuneMs = 0.0f; c.setParams(p); }
+      c.process(x.data() + i, 480);
+    }
+    CHECK(finiteAll(x));
+    // a 200 Hz sine at 0.3 moves at most 0.3 * 2pi * 200 / 48000 = 0.008 per sample; allow a 4x margin for the
+    // 10 ms delay crossfades (comb of the shifted/unshifted copies, +-1 semitone detune)
+    double worst = 0;
+    for (size_t i = 24000 + 1; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - x[i - 1]));
+    CHECK(worst < 0.1);
+  }
 }

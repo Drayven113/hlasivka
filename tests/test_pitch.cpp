@@ -106,18 +106,22 @@ TEST(pitch_shifter_inactive_is_exact_delay_and_toggle_keeps_latency) {
   PitchShifter ps;
   ps.prepare(kSr, 512);
   const int L = ps.latencySamples();
-  CHECK(L > 1000 && L < 12000);
+  CHECK(L > 400 && L <= 2400);  // low-latency configuration: ~25 ms
   std::vector<float> x(L + 4000, 0.0f);
-  x[100] = 1.0f;
+  x.resize(L + 8000, 0.0f);
+  x[3000] = 1.0f;  // after the 10 ms delay-crossfade has settled
   std::vector<float> y(x.size());
-  for (size_t i = 0; i < x.size(); i += 100) ps.process(x.data() + i, y.data() + i, int(std::min<size_t>(100, x.size() - i)), false);
-  CHECK(y[100 + L] == 1.0f);
+  for (size_t i = 0; i < x.size(); i += 100) ps.process(x.data() + i, y.data() + i, int(std::min<size_t>(100, x.size() - i)), false, true);
+  CHECK(y[3000 + L] == 1.0f);
+  ps.reset();
+  for (size_t i = 0; i < x.size(); i += 100) ps.process(x.data() + i, y.data() + i, int(std::min<size_t>(100, x.size() - i)), false, false);
+  CHECK(y[3000] == 1.0f);  // not delayed: zero latency
   // active at 0 semitones: the sine comes out at the same delay (phase aligned within a few samples)
   ps.reset();
   ps.setTransposeSemitones(0.0f);
   auto s = sine(220.0, 0.5, 48000);
   std::vector<float> o(s.size());
-  for (size_t i = 0; i < s.size(); i += 128) ps.process(s.data() + i, o.data() + i, int(std::min<size_t>(128, s.size() - i)), true);
+  for (size_t i = 0; i < s.size(); i += 128) ps.process(s.data() + i, o.data() + i, int(std::min<size_t>(128, s.size() - i)), true, true);
   double best = 1e9; int bestLag = 0;
   for (int lag = L - 40; lag <= L + 40; ++lag) {
     double e = 0;
@@ -134,10 +138,10 @@ TEST(pitch_shifter_plus_12_semitones_gives_440) {
   ps.setTransposeSemitones(12.0f);
   auto s = sine(220.0, 0.5, 96000);
   std::vector<float> o(s.size());
-  for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true);
+  for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true, true);
   CHECK_NEAR(medianHz(o, 1.2, 1.9), 440.0, 5.0);
   ps.reset();
   ps.setTransposeSemitones(-12.0f);
-  for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true);
+  for (size_t i = 0; i < s.size(); i += 480) ps.process(s.data() + i, o.data() + i, 480, true, true);
   CHECK_NEAR(medianHz(o, 1.2, 1.9), 110.0, 3.0);
 }

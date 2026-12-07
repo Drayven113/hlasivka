@@ -87,6 +87,8 @@ void VoiceChain::reset() {
   lufsCount_ = 0;
   inGain_ = dbToGain(cur_.input.gainDb);
   outGain_ = dbToGain(cur_.output.gainDb);
+  delayOld_ = delayNew_ = std::min(latencySamples(), dryMask_);
+  delayMix_ = 1.0f;
 }
 
 void VoiceChain::applyAll() {
@@ -172,17 +174,27 @@ void VoiceChain::processChunk(float* d, int n) {
   meters.compGainReductionDb.store(p.comp.on ? comp_.gainReductionDb() : 0.0f, std::memory_order_relaxed);
   meters.limiterReductionDb.store(limiter_.gainReductionDb(), std::memory_order_relaxed);
 
-  // A/B bypass: delay-compensated dry signal, crossfaded
+  // A/B bypass: delay-compensated dry signal, crossfaded. When the chain latency changes (effects toggled) the
+  // dry delay moves to the new value through a 10 ms crossfade between the old and new taps.
+  const int lat = std::min(latencySamples(), dryMask_);
+  if (lat != delayNew_) { delayOld_ = delayNew_; delayNew_ = lat; delayMix_ = 0.0f; }
   const float target = bypass_.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
   if (bypassMix_ != 0.0f || target != 0.0f) {
-    const int delay = std::min(latencySamples(), dryMask_);
-    float m = bypassMix_;
+    float m = bypassMix_, dm = delayMix_;
     for (int i = 0; i < n; ++i) {
       m = m < target ? std::min(target, m + bypassStep_) : std::max(target, m - bypassStep_);
-      const float dry = dry_[static_cast<size_t>((base + i - delay) & dryMask_)];
+      dm = std::min(1.0f, dm + bypassStep_);
+      float dry = dry_[static_cast<size_t>((base + i - delayNew_) & dryMask_)];
+      if (dm < 1.0f) {
+        const float old = dry_[static_cast<size_t>((base + i - delayOld_) & dryMask_)];
+        dry = old + dm * (dry - old);
+      }
       d[i] = m >= 1.0f ? dry : (m <= 0.0f ? d[i] : d[i] + m * (dry - d[i]));
     }
     bypassMix_ = m;
+    delayMix_ = dm;
+  } else {
+    delayMix_ = std::min(1.0f, delayMix_ + bypassStep_ * static_cast<float>(n));
   }
 
   // output meters

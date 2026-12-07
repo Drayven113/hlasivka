@@ -1,10 +1,11 @@
 // Effects stage: autotune -> pitch -> harmonizer -> voice FX -> reverb, each only when on.
 //
-// Latency design (constant, independent of any toggle): the rack ALWAYS delays its signal by the pitch-shifter
-// latency L (~0.14 s at 48 kHz). Autotune and Pitch share ONE shifter (transposition = autotune correction +
-// pitch semitones), and the harmonizer voices and the Demon voice are parallel shifters on the same input, so
-// every audible path has exactly L. A shifter that is off outputs the input delayed by L (see PitchShifter),
-// switching on/off crossfades after a warm-up. Reverb and the other voice FX add no latency.
+// Latency design: the rack adds NO latency unless a pitch-based effect (autotune, pitch != 0, harmonizer voice,
+// Demon voice FX) is on; then every audible path is delayed by the shifter latency L (latencySamples()). Autotune
+// and Pitch share ONE shifter (transposition = autotune correction + pitch semitones); harmonizer voices and the
+// Demon voice are parallel shifters on the same input. When the need for delay changes, the dry path crossfades
+// (10 ms) between undelayed and delayed; a shifter switching on/off warms up for L and then crossfades. Reverb
+// and the other voice FX add no latency.
 #pragma once
 #include <atomic>
 #include <vector>
@@ -31,14 +32,16 @@ class EffectsRack {
   void reset();
   void setParams(const EffectsParams& p);
   void process(float* data, int n);
-  int latencySamples() const { return main_.latencySamples(); }
+  int latencySamples() const { return latency_; }  // 0 or shifter latency; changes with setParams()
+  int shifterLatencySamples() const { return main_.latencySamples(); }
 
   EffectsMeters meters;
 
  private:
   void processChunk(float* data, int n);
   EffectsParams cur_;
-  int maxBlock_ = 0;
+  int maxBlock_ = 0, latency_ = 0;
+  bool needDelay_ = false;
   bool detRunning_ = false;
   PitchShifter main_, demon_;
   Autotune autotune_;

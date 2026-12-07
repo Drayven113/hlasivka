@@ -17,7 +17,8 @@ PitchShifter::~PitchShifter() = default;
 void PitchShifter::prepare(double sampleRate, int maxBlock) {
   maxBlock_ = std::max(1, maxBlock);
   auto& st = impl_->st;
-  st.presetCheaper(1, static_cast<float>(sampleRate));
+  const int block = std::max(64, static_cast<int>(0.025 * sampleRate));
+  st.configure(1, block, std::max(16, block / 4));  // low-latency configuration (presets are ~140 ms)
   latency_ = st.inputLatency() + st.outputLatency();
   int sz = 1;
   while (sz < latency_ + maxBlock_ + 1) sz <<= 1;
@@ -43,18 +44,18 @@ void PitchShifter::prepare(double sampleRate, int maxBlock) {
 void PitchShifter::reset() {
   impl_->st.reset();
   std::fill(hist_.begin(), hist_.end(), 0.0f);
-  histPos_ = 0; warm_ = 0; fade_ = 0.0f; running_ = false;
+  histPos_ = 0; warm_ = 0; fade_ = delayFade_ = 0.0f; running_ = false;
 }
 
-void PitchShifter::process(const float* in, float* out, int n, bool active) {
+void PitchShifter::process(const float* in, float* out, int n, bool active, bool delayed) {
   while (n > 0) {
     const int c = std::min(n, maxBlock_);
-    processChunk(in, out, c, active);
+    processChunk(in, out, c, active, delayed);
     in += c; out += c; n -= c;
   }
 }
 
-void PitchShifter::processChunk(const float* in, float* out, int n, bool active) {
+void PitchShifter::processChunk(const float* in, float* out, int n, bool active, bool delayed) {
   const int base = histPos_;
   for (int i = 0; i < n; ++i) hist_[static_cast<size_t>((base + i) & histMask_)] = in[i];
   histPos_ = (base + n) & histMask_;
@@ -69,10 +70,15 @@ void PitchShifter::processChunk(const float* in, float* out, int n, bool active)
     float* outp[1] = {wet_.data()};
     st.process(inp, n, outp, n);
   }
-  const float target0 = active ? 1.0f : 0.0f;
+  const float target0 = active ? 1.0f : 0.0f, delayTarget = delayed || active ? 1.0f : 0.0f;
   for (int i = 0; i < n; ++i) {
-    const float dry = wetOnly_ ? 0.0f : hist_[static_cast<size_t>((base + i - latency_) & histMask_)];
-    if (!running_) { out[i] = dry; continue; }  // (wet-only: silence)
+    delayFade_ = delayFade_ < delayTarget ? std::min(delayTarget, delayFade_ + fadeStep_) : std::max(delayTarget, delayFade_ - fadeStep_);
+    float dry = 0.0f;
+    if (!wetOnly_) {
+      const float u = hist_[static_cast<size_t>((base + i) & histMask_)];
+      dry = delayFade_ <= 0.0f ? u : u + delayFade_ * (hist_[static_cast<size_t>((base + i - latency_) & histMask_)] - u);
+    }
+    if (!running_) { out[i] = dry; continue; }
     const float target = warm_ > 0 ? 0.0f : target0;
     if (warm_ > 0) --warm_;
     fade_ = fade_ < target ? std::min(target, fade_ + fadeStep_) : std::max(target, fade_ - fadeStep_);

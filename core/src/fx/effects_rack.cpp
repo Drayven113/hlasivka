@@ -27,6 +27,10 @@ void EffectsRack::reset() {
 
 void EffectsRack::setParams(const EffectsParams& p) {
   cur_ = p;
+  const bool harm = p.harmonizer.on && (p.harmonizer.voices[0].on || p.harmonizer.voices[1].on);
+  const bool mainOn = p.autotune.on || (p.pitch.on && (p.pitch.semitones != 0.0f || p.pitch.formantSemitones != 0.0f));
+  needDelay_ = mainOn || harm || p.voiceFx.type == VoiceFxType::Demon;
+  latency_ = needDelay_ ? main_.latencySamples() : 0;
   autotune_.setParams(p.autotune);
   voiceFx_.setParams(p.voiceFx);
   reverb_.setParams(p.reverb);
@@ -65,7 +69,7 @@ void EffectsRack::processChunk(float* d, int n) {
   main_.setTransposeSemitones(mainSt);
   main_.setFormantSemitones(formantSt);
   main_.setPreserveFormant(!e.pitch.on || e.pitch.preserveFormant);
-  main_.process(in_.data(), d, n, mainActive);
+  main_.process(in_.data(), d, n, mainActive, needDelay_);
 
   {  // always called: idle voices cost nothing, switched-off voices fade out
     float tr[2] = {0.0f, 0.0f};
@@ -82,12 +86,12 @@ void EffectsRack::processChunk(float* d, int n) {
     harmonizer_.process(in_.data(), d, n, e.harmonizer, tr, autotune_.voiced());
   }
 
-  // Demon's shifter always sees the input so its delayed-dry path stays aligned for toggling.
+  // Demon's shifter always sees the input so its history is current when it is switched on.
   const bool demon = e.voiceFx.type == VoiceFxType::Demon;
   demon_.setTransposeSemitones(mainSt - 7.0f);
   demon_.setFormantSemitones(formantSt - 4.0f);
   demon_.setPreserveFormant(true);
-  demon_.process(in_.data(), demonBuf_.data(), n, demon);
+  demon_.process(in_.data(), demonBuf_.data(), n, demon, needDelay_);
   voiceFx_.process(d, n, demonBuf_.data());
 
   reverb_.process(d, n);

@@ -27,7 +27,7 @@ void Harmonizer::process(const float* in, float* mix, int n, const EffectsParams
     voice_[v].setTransposeSemitones(std::clamp(transpose[v], -24.0f, 24.0f));
     voice_[v].setFormantSemitones(0.0f);
     voice_[v].setPreserveFormant(true);
-    voice_[v].process(in, tmp_.data(), n, on);
+    voice_[v].process(in, tmp_.data(), n, on, true);
     const float target = on && voiced ? dbToGain(p.voices[v].gainDb) : 0.0f;
     const float step = (target - gain_[v]) / static_cast<float>(n);
     float g = gain_[v];

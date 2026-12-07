@@ -72,6 +72,8 @@ class VoiceChain {
   float bypassMix_ = 0.0f, bypassStep_ = 0.0f;
   std::vector<float> dry_;  // ring (power of two) of sanitised input for the delay-compensated bypass
   int dryMask_ = 0, dryPos_ = 0;
+  int delayOld_ = 0, delayNew_ = 0;  // bypass delay; changes crossfade over 10 ms when the chain latency changes
+  float delayMix_ = 1.0f;
 
   float peakIn_ = 0.0f, peakOut_ = 0.0f, msIn_ = 0.0f, peakDecay_ = 0.0f, msCoef_ = 0.0f;
   int lufsCount_ = 0;
