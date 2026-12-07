@@ -88,7 +88,8 @@ function topBar() {
     live1.lastChild.textContent = m ? 'Ztlumeno' : 'Vysílání';
   };
   const mIn = meter(), mOut = meter();
-  const lat = h('span', { class: 'badge num', title: 'Odhad zpoždění odposlechu a vysílání' }, '');
+  const latM = h('b', {}, '–'), latB = h('b', {}, '–');
+  const lat = h('span', { class: 'row full', style: 'gap:6px;flex-wrap:nowrap', title: 'Odhad zpoždění' }, h('span', { class: 'badge num' }, 'Odposlech ', latM), h('span', { class: 'badge num' }, 'Vysílání ', latB));
   const mini = h('button', { class: 'btn ghost small', title: 'Mini režim', 'aria-pressed': 'false', onclick: () => {
     const on = !document.body.classList.contains('mini');
     document.body.classList.toggle('mini', on);
@@ -98,7 +99,7 @@ function topBar() {
   live.subs.meters.add((m) => {
     mIn.set(m.inputPeakDb); mOut.set(m.broadcastPeakDb);
     live1.classList.toggle('on', !m.muted && m.broadcastPeakDb > -70);
-    lat.textContent = 'Odposlech ' + fmt.num(m.monitorLatencyMs, 0) + ' ms · Vysílání ' + fmt.num(m.broadcastLatencyMs, 0) + ' ms';
+    latM.textContent = fmt.num(m.monitorLatencyMs, 0) + ' ms'; latB.textContent = fmt.num(m.broadcastLatencyMs, 0) + ' ms';
     lat.classList.toggle('warn', m.secondaryUnderruns > 0);
   });
   store.on(() => {
@@ -110,13 +111,13 @@ function topBar() {
   });
   return h('header', { class: 'top' }, live1, prof, ab,
     h('div', { class: 'tmeters full', 'aria-label': 'Úrovně' }, h('span', {}, 'Vstup'), mIn, h('span', {}, 'Výstup'), mOut),
-    h('div', { class: 'grow' }), h('span', { class: 'full' }, lat), mute, mini);
+    h('div', { class: 'grow' }), lat, mute, mini);
 }
 
 async function boot() {
   const root = $('#app');
   const side = h('nav', { class: 'side', 'aria-label': 'Hlavní navigace' },
-    h('div', { class: 'brand' }, h('span', { html: '<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="11" width="3.5" height="6" rx="1.75" fill="#a77fc4"/><rect x="9" y="6" width="3.5" height="16" rx="1.75" fill="#c9a6e0"/><rect x="15" y="3" width="3.5" height="22" rx="1.75" fill="#f2ecf5"/><rect x="21" y="9" width="3.5" height="10" rx="1.75" fill="#ff4d3d"/></svg>' }), h('b', {}, 'Hlasivka')));
+    h('div', { class: 'brand' }, h('span', { html: '<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="11" width="3.5" height="6" rx="1.75" fill="#9580f0"/><rect x="9" y="6" width="3.5" height="16" rx="1.75" fill="#b9a4ff"/><rect x="15" y="3" width="3.5" height="22" rx="1.75" fill="#6fe3d0"/><rect x="21" y="9" width="3.5" height="10" rx="1.75" fill="#ff5a4a"/></svg>' }), h('b', {}, 'Hlasivka')));
   const main = h('div', { class: 'main' }, topBar());
   for (const [id, label, ico, view] of VIEWS) {
     navBtns[id] = h('button', { class: 'nav', onclick: () => go(id), title: label, html: icon(ico) });
@@ -129,7 +130,7 @@ async function boot() {
   root.replaceChildren(h('div', { class: 'app' }, side, main));
   await store.refresh();
   if (!store.state) { root.append(h('p', { style: 'padding:24px' }, 'Nepodařilo se spojit s audio enginem.')); return; }
-  side.querySelector('.ver').textContent = 'Verze ' + store.state.version + (hlas.mock ? ' · ukázková data' : '');
+  side.querySelector('.ver').textContent = 'Verze ' + store.state.version + (hlas.mock ? ' (ukázková data)' : '');
   for (const [id, , , view] of VIEWS) view.mount(views[id]);
   emitChange('state');
   let start = location.hash.slice(1);

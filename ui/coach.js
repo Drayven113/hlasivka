@@ -2,11 +2,11 @@ import { call, live } from './app.js';
 import { h, fmt, fitCanvas, noteName, select, toast } from './widgets.js';
 
 const EX = [
-  { id: 'S1', tag: 'Zpěv · rozcvička', name: 'Rozezpívání', goal: 'Bezpečný start. Odemkne test rozsahu.', how: 'Brumendo, lip trill nebo „ú“ do brčka po dobu 60 s s plynulými sirénami nahoru a dolů. Jemně, bez tlaku.', secs: 60 },
+  { id: 'S1', tag: 'Zpěv, rozcvička', name: 'Rozezpívání', goal: 'Bezpečný start. Odemkne test rozsahu.', how: 'Brumendo, lip trill nebo „ú“ do brčka po dobu 60 s s plynulými sirénami nahoru a dolů. Jemně, bez tlaku.', secs: 60 },
   { id: 'S2', tag: 'Zpěv', name: 'Rozsah', goal: 'Nejnižší a nejvyšší pohodlný tón.', how: 'Zpívej „á“ od nejnižšího pohodlného tónu plynule nahoru k nejvyššímu. Nic nenuť.', secs: 12, warm: true },
   { id: 'S3', tag: 'Zpěv', name: 'Trefa tónu', goal: 'Přesnost v centech.', how: 'Pusť si cílový tón, pak ho zazpívej na „á“ a vydrž asi 3 s.', secs: 4, target: true },
   { id: 'S6', tag: 'Zpěv', name: 'Držený tón', goal: 'Stabilita a vibrato.', how: 'Vydrž jeden pohodlný tón 6 s co nejrovněji. Vibrato je OK, ale ať je pravidelné.', secs: 7 },
-  { id: 'S7', tag: 'Zpěv · dech', name: 'Výdrž', goal: 'Jak dlouho udržíš tón na jeden nádech.', how: 'Nadechni se, pak zpívej „á“ v pohodlné výšce a síle, dokud ti nedojde dech. Stopni, až skončíš.', secs: 40, open: true },
+  { id: 'S7', tag: 'Zpěv, dech', name: 'Výdrž', goal: 'Jak dlouho udržíš tón na jeden nádech.', how: 'Nadechni se, pak zpívej „á“ v pohodlné výšce a síle, dokud ti nedojde dech. Stopni, až skončíš.', secs: 40, open: true },
   { id: 'T1', tag: 'Mluvení', name: 'Výška řeči', goal: 'Tvůj přirozený střed a rozsah v řeči.', how: 'Mluv 20 s volně, třeba co jsi dnes dělal. Pak si výsledek ulož jako výchozí.', secs: 20, baseline: true },
   { id: 'T5', tag: 'Mluvení', name: 'Živá intonace', goal: 'Méně monotónní projev než tvůj výchozí.', how: 'Převyprávěj 20 s krátký příběh, jako bys ho vyprávěl kamarádům: s důrazem, otázkami a pauzami.', secs: 20 },
 ];
@@ -57,11 +57,11 @@ export default {
       ctx.clearRect(0, 0, w, H);
       for (let m = lo; m <= hi; m++) {
         const y = yOf(m), black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
-        ctx.fillStyle = black ? '#170b1b' : '#1c0f21'; ctx.fillRect(0, y - H / 28, w, H / 14);
-        ctx.fillStyle = '#6b5a73'; ctx.font = `${10 * dpr}px Inter`; ctx.fillText(noteName(m), 6 * dpr, y + 3 * dpr);
+        ctx.fillStyle = black ? '#141322' : '#191828'; ctx.fillRect(0, y - H / 28, w, H / 14);
+        ctx.fillStyle = '#5f5c7a'; ctx.font = `${10 * dpr}px Inter`; ctx.fillText(noteName(m), 6 * dpr, y + 3 * dpr);
       }
       const dx = w / 300;
-      ctx.lineWidth = 3 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#c9a6e0';
+      ctx.lineWidth = 3 * dpr; ctx.lineCap = 'round'; ctx.strokeStyle = '#6fe3d0';
       ctx.beginPath(); let pen = false;
       trace.forEach((m, i) => { const x = w - (trace.length - i) * dx; if (!m) { pen = false; return; } const y = yOf(m); pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; });
       ctx.stroke();
@@ -81,7 +81,7 @@ export default {
         S(b.lowMidi && b.highMidi ? noteName(b.lowMidi) + '–' + noteName(b.highMidi) : '—', 'Rozsah'),
         S((b.weekSessions ?? 0) + ' / 3', 'Tréninky tento týden'));
       const pts = (r.sessions || []).filter((s) => s.exercise === 'S3' && s.score != null).slice(-20).map((s) => s.score);
-      spark.replaceChildren(pts.length > 1 ? h('div', { html: `<svg viewBox="0 0 200 48" width="100%" height="56" role="img" aria-label="Trend skóre trefy tónu"><polyline fill="none" stroke="#c9a6e0" stroke-width="2" stroke-linejoin="round" points="${pts.map((v, i) => `${(i / (pts.length - 1)) * 196 + 2},${46 - (v / 100) * 44}`).join(' ')}"/></svg>` }) : h('p', { class: 'note' }, 'Trend se ukáže po pár trénincích trefy tónu.'));
+      spark.replaceChildren(pts.length > 1 ? h('div', { html: `<svg viewBox="0 0 200 48" width="100%" height="56" role="img" aria-label="Trend skóre trefy tónu"><polyline fill="none" stroke="#6fe3d0" stroke-width="2" stroke-linejoin="round" points="${pts.map((v, i) => `${(i / (pts.length - 1)) * 196 + 2},${46 - (v / 100) * 44}`).join(' ')}"/></svg>` }) : h('p', { class: 'note' }, 'Trend se ukáže po pár trénincích trefy tónu.'));
       lastT1 = r.baseline;
     }
 

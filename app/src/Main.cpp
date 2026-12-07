@@ -12,7 +12,7 @@ juce::Image makeTrayImage()
     juce::Image img (juce::Image::ARGB, 32, 32, true);
     juce::Graphics g (img);
     const float xs[] = { 3, 10, 17, 24 }, hs[] = { 10, 20, 28, 14 };
-    const juce::Colour cs[] = { juce::Colour (0xffa77fc4), juce::Colour (0xffc9a6e0), juce::Colour (0xfff2ecf5), juce::Colour (0xffff4d3d) };
+    const juce::Colour cs[] = { juce::Colour (0xff9580f0), juce::Colour (0xffb9a4ff), juce::Colour (0xff6fe3d0), juce::Colour (0xffff5a4a) };
     for (int i = 0; i < 4; ++i)
     {
         g.setColour (cs[i]);
@@ -67,7 +67,7 @@ private:
     {
     public:
         MainWindow (const juce::String& name, bool visible)
-            : DocumentWindow (name, juce::Colour (0xff140a18), DocumentWindow::allButtons)
+            : DocumentWindow (name, juce::Colour (0xff12111c), DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             content = new MainComponent();
