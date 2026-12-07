@@ -1,6 +1,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "MainComponent.h"
+#include "SelfTest.h"
 
 class HlasivkaApplication final : public juce::JUCEApplication
 {
@@ -8,7 +9,16 @@ public:
     const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
 
-    void initialise (const juce::String&) override { window = std::make_unique<MainWindow> (getApplicationName()); }
+    void initialise (const juce::String& commandLine) override
+    {
+        if (commandLine.contains ("--selftest"))  // headless engine/storage/soundboard checks, used by ctest
+        {
+            setApplicationReturnValue (runSelfTest());
+            quit();
+            return;
+        }
+        window = std::make_unique<MainWindow> (getApplicationName());
+    }
     void shutdown() override                       { window.reset(); }
     void systemRequestedQuit() override            { quit(); }
 

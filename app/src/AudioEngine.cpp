@@ -1,0 +1,392 @@
+#include "AudioEngine.h"
+
+#include <cmath>
+
+namespace
+{
+constexpr double kRate = 48000.0;
+}
+
+AudioEngine::AudioEngine()
+{
+    board.onToast = [this] (const juce::String& k, const juce::String& t) { toast (k.toRawUTF8(), t); };
+    params.write (hlas::ChainParams{});
+}
+
+AudioEngine::~AudioEngine()
+{
+    stop();
+    rec.shutdown();
+}
+
+// ---------------------------------------------------------------- devices
+juce::StringArray AudioEngine::deviceTypes() const
+{
+    juce::StringArray s;
+    for (auto* t : const_cast<juce::AudioDeviceManager&> (dm).getAvailableDeviceTypes()) s.add (t->getTypeName());
+    return s;
+}
+
+juce::StringArray AudioEngine::inputNames() const
+{
+    auto& d = const_cast<juce::AudioDeviceManager&> (dm);
+    d.getAvailableDeviceTypes();
+    auto* t = d.getCurrentDeviceTypeObject();
+    return t != nullptr ? t->getDeviceNames (true) : juce::StringArray();
+}
+
+juce::StringArray AudioEngine::outputNames() const
+{
+    auto& d = const_cast<juce::AudioDeviceManager&> (dm);
+    d.getAvailableDeviceTypes();
+    auto* t = d.getCurrentDeviceTypeObject();
+    return t != nullptr ? t->getDeviceNames (false) : juce::StringArray();
+}
+
+juce::String AudioEngine::findCableInput (const juce::StringArray& outs)
+{
+    for (auto& n : outs) if (n.containsIgnoreCase ("CABLE Input")) return n;
+    return {};
+}
+
+bool AudioEngine::vbCableDetected() const { return findCableInput (outputNames()).isNotEmpty(); }
+
+juce::String AudioEngine::openMain()
+{
+    dm.removeAudioCallback (this);
+    mainFailed = false;
+    dm.getAvailableDeviceTypes();
+
+    const juce::String wanted = cfg.lowLatency ? "Windows Audio (Exclusive Mode)" : "Windows Audio";
+    if (deviceTypes().contains (wanted) && dm.getCurrentAudioDeviceType() != wanted)
+        dm.setCurrentAudioDeviceType (wanted, true);
+    else if (dm.getCurrentDeviceTypeObject() == nullptr && ! deviceTypes().isEmpty())
+        dm.setCurrentAudioDeviceType (deviceTypes()[0], true);
+
+    auto setup = dm.getAudioDeviceSetup();
+    setup.inputDeviceName = cfg.inputDevice;
+    setup.outputDeviceName = cfg.monitorDevice;
+    setup.sampleRate = kRate;
+    setup.bufferSize = cfg.bufferSamples;
+    setup.useDefaultInputChannels = false;
+    setup.useDefaultOutputChannels = false;
+    setup.inputChannels.clear();
+    if (cfg.inputChannel < 0) setup.inputChannels.setRange (0, 2, true);
+    else setup.inputChannels.setBit (cfg.inputChannel);
+    setup.outputChannels.clear();
+    setup.outputChannels.setRange (0, 2, true);
+
+    auto err = dm.setAudioDeviceSetup (setup, true);
+    if (err.isNotEmpty() && (cfg.inputDevice.isNotEmpty() || cfg.monitorDevice.isNotEmpty() || cfg.bufferSamples != 0))
+    {
+        // Retry with the system defaults so the app keeps working.
+        toast ("error", "Vybrané zvukové zařízení se nepodařilo otevřít, zkouším výchozí. (" + err + ")");
+        setup.inputDeviceName = {}; setup.outputDeviceName = {}; setup.bufferSize = 0;
+        if (cfg.inputChannel >= 0) { setup.inputChannels.clear(); setup.inputChannels.setBit (0); }
+        err = dm.setAudioDeviceSetup (setup, false);
+    }
+    if (err.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr) return err.isNotEmpty() ? err : "no device";
+
+    if (cfg.bufferSamples == 0)  // smallest buffer the device offers
+    {
+        auto* dev = dm.getCurrentAudioDevice();
+        auto sizes = dev->getAvailableBufferSizes();
+        if (! sizes.isEmpty())
+        {
+            int smallest = sizes[0];
+            for (int s : sizes) smallest = juce::jmin (smallest, s);
+            if (smallest != dev->getCurrentBufferSizeSamples())
+            {
+                auto s2 = dm.getAudioDeviceSetup();
+                s2.bufferSize = smallest;
+                if (dm.setAudioDeviceSetup (s2, false).isNotEmpty())
+                {
+                    s2.bufferSize = 0;
+                    dm.setAudioDeviceSetup (s2, false);  // device refused it: back to its default
+                }
+            }
+        }
+    }
+    dm.addAudioCallback (this);
+    return {};
+}
+
+void AudioEngine::openSecondary (bool announce)
+{
+    sec.close();
+    secondaryActive = false;
+    auto name = cfg.broadcastDevice.isNotEmpty() ? cfg.broadcastDevice : findCableInput (outputNames());
+    const auto mainOut = dm.getAudioDeviceSetup().outputDeviceName;
+    sameDevice = name.isNotEmpty() && name == mainOut;
+    secondaryWanted = name.isNotEmpty() && ! sameDevice;
+    if (name.isEmpty())
+    {
+        if (announce && ! noCableToastShown)
+        {
+            noCableToastShown = true;
+            toast ("warn", "Virtuální mikrofon (VB-CABLE) nebyl nalezen, ostatní tě neuslyší. Nainstaluj VB-CABLE a vyber ho v nastavení.");
+        }
+        return;
+    }
+    if (! secondaryWanted) return;
+    const auto err = sec.open (name, sr, juce::jmax (maxBlock, 128));
+    if (err.isNotEmpty())
+    {
+        if (announce) toast ("error", "Zařízení pro virtuální mikrofon (" + name + ") se nepodařilo otevřít, zkusím to znovu za 3 s. (" + err + ")");
+        secondaryLostToasted = true;  // already announced; maintain() keeps retrying quietly
+        return;
+    }
+    secondaryActive = true;
+    secondaryLostToasted = false;
+}
+
+void AudioEngine::start (const Config& c)
+{
+    cfg = c;
+    noCableToastShown = false;
+    sec.close();
+    secondaryActive = false;
+    const auto err = openMain();
+    started = true;
+    if (err.isNotEmpty())
+        toast ("error", "Zvukové zařízení se nepodařilo otevřít: " + err);
+    else
+    {
+        if (std::abs (sr - kRate) > 1.0)
+            toast ("warn", "Zařízení běží na " + juce::String (juce::roundToInt (sr)) + " Hz místo 48 000 Hz, odšumování je vypnuté.");
+        if (cfg.lowLatency && dm.getCurrentAudioDeviceType() != "Windows Audio (Exclusive Mode)")
+            toast ("warn", "Režim nízké latence (exclusive) není k dispozici, používám sdílený režim.");
+    }
+    openSecondary (true);
+}
+
+void AudioEngine::stop()
+{
+    started = false;
+    sec.close();
+    secondaryActive = false;
+    dm.removeAudioCallback (this);
+    dm.closeAudioDevice();
+    prepared = false;
+}
+
+void AudioEngine::maintain()
+{
+    if (! started) return;
+    if (mainFailed.load() || dm.getCurrentAudioDevice() == nullptr)
+    {
+        if (mainFailed.exchange (false))
+            toast ("error", "Zvukové zařízení přestalo fungovat, zkouším ho znovu otevřít.");
+        const auto err = openMain();
+        if (err.isEmpty()) { toast ("info", "Zvukové zařízení je zpět."); openSecondary (false); }
+        return;
+    }
+    if (secondaryWanted && (sec.hasFailed() || ! sec.isOpen()))
+    {
+        if (! secondaryLostToasted)
+        {
+            secondaryLostToasted = true;
+            toast ("error", "Virtuální mikrofon zmizel, zkouším se připojit znovu každé 3 s.");
+        }
+        secondaryActive = false;
+        openSecondary (false);  // on success this clears secondaryLostToasted
+        if (secondaryActive.load()) toast ("info", "Virtuální mikrofon je zpět.");
+    }
+}
+
+// ---------------------------------------------------------------- control
+void AudioEngine::setMonitor (bool enabled, float volumeDb, bool broadcastSource)
+{
+    monitorGain = juce::Decibels::decibelsToGain (juce::jlimit (-60.0f, 0.0f, volumeDb), -60.0f);
+    monitorBroadcast = broadcastSource;
+    monitorOn = enabled;
+}
+
+void AudioEngine::setNoiseProfile (const std::vector<float>& p)
+{
+    noiseProfile = p;
+    voice.denoiser().setProfile (p);  // fills the pending slot; the audio thread adopts it (see header)
+}
+
+void AudioEngine::clearNoiseProfile()
+{
+    noiseProfile.clear();
+    voice.denoiser().clearProfile();
+}
+
+AudioEngine::Info AudioEngine::info() const
+{
+    Info i;
+    auto& d = const_cast<juce::AudioDeviceManager&> (dm);
+    auto* dev = d.getCurrentAudioDevice();
+    i.running = dev != nullptr && prepared.load();
+    i.deviceType = d.getCurrentAudioDeviceType();
+    i.sameDevice = sameDevice;
+    i.secondaryOpen = secondaryActive.load() && sec.isOpen();
+    i.broadcastName = sec.deviceName();
+    i.secondaryUnderruns = sec.underruns();
+    i.cpuPercent = d.getCpuUsage() * 100.0;
+    i.denoiserActive = const_cast<hlas::VoiceChain&> (voice).denoiser().active();
+    const double rate = dev != nullptr ? dev->getCurrentSampleRate() : sr;
+    i.sampleRate = rate;
+    i.chainLatencySamples = voice.latencySamples();
+    if (dev != nullptr)
+    {
+        const auto setup = d.getAudioDeviceSetup();
+        i.inputName = setup.inputDeviceName;
+        i.outputName = setup.outputDeviceName;
+        i.bufferSamples = dev->getCurrentBufferSizeSamples();
+        i.inputLatencySamples = dev->getInputLatencyInSamples();
+        i.outputLatencySamples = dev->getOutputLatencyInSamples();
+        const double base = i.inputLatencySamples + i.outputLatencySamples + 2.0 * i.bufferSamples;
+        const int pathLat = monitorBroadcast.load() ? i.chainLatencySamples : monitor.latencySamples();
+        i.monitorLatencyMs = 1000.0 * (base + pathLat) / rate;
+        const double toMix = i.inputLatencySamples + i.bufferSamples + i.chainLatencySamples;
+        i.broadcastLatencyMs = 1000.0 * toMix / rate + (i.secondaryOpen ? sec.latencyMs()
+                                                         : 1000.0 * (i.outputLatencySamples + i.bufferSamples) / rate);
+    }
+    return i;
+}
+
+AudioEngine::Levels AudioEngine::levels() const
+{
+    auto db = [] (float lin) { return lin > 1e-6f ? 20.0f * std::log10 (lin) : -120.0f; };
+    return { db (monPeak.load()), db (bcPeak.load()), pitchHz.load(), pitchClarity.load() };
+}
+
+// ---------------------------------------------------------------- processing
+void AudioEngine::prepareProcessing (double sampleRate, int block)
+{
+    prepared = false;
+    sr = sampleRate;
+    maxBlock = block;
+    voice.prepare (sr, maxBlock);
+    voice.reset();
+    monitor.prepare (sr, maxBlock);
+    monitor.reset();
+    board.prepare (sr, maxBlock);
+    rec.prepare (sr);
+    pitch.prepare (sr);
+    for (auto* v : { &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
+    if (! noiseProfile.empty()) voice.denoiser().setProfile (noiseProfile);
+    params.write (tmpParams);  // make the next block re-apply the current params to the freshly prepared chains
+    muteCur = 1.0f;
+    monCur = 0.0f;
+}
+
+void AudioEngine::prepareOffline (double sampleRate, int block)
+{
+    prepareProcessing (sampleRate, block);
+    prepared = true;
+}
+
+void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* d)
+{
+    sr = d->getCurrentSampleRate();
+    prepareProcessing (sr, juce::jmax (d->getCurrentBufferSizeSamples() * 2, 1024));
+    activeInputs = d->getActiveInputChannels().countNumberOfSetBits();
+    inputChannelMode = cfg.inputChannel;
+    prepared = true;
+    if (activeInputs == 0) toast ("error", "Vybrané vstupní zařízení nemá žádný vstupní kanál.");
+}
+
+void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
+                                                    const juce::AudioIODeviceCallbackContext&)
+{
+    juce::ScopedNoDenormals nd;
+    if (! prepared.load (std::memory_order_acquire) || n > maxBlock)
+    {
+        for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) std::fill (out[c], out[c] + n, 0.0f);
+        return;
+    }
+
+    const float* src = nullptr;
+    if (numIn > 0 && in[0] != nullptr)
+    {
+        if (inputChannelMode < 0 && numIn >= 2 && in[1] != nullptr)
+        {
+            for (int i = 0; i < n; ++i) rawBuf[static_cast<size_t> (i)] = 0.5f * (in[0][i] + in[1][i]);
+            src = rawBuf.data();
+        }
+        else
+            src = in[0];  // only the picked channel is opened
+    }
+    if (src == nullptr)
+    {
+        std::fill (rawBuf.begin(), rawBuf.begin() + n, 0.0f);
+        src = rawBuf.data();
+    }
+    processMono (src, bcBuf.data(), monBuf.data(), n);
+
+    const float* mainOut = (sameDevice && ! monitorOn.load (std::memory_order_relaxed)) ? bcBuf.data() : monBuf.data();
+    for (int c = 0; c < numOut; ++c)
+        if (out[c] != nullptr) std::copy (mainOut, mainOut + n, out[c]);
+}
+
+void AudioEngine::processMono (const float* in, float* bc, float* mon, int n) noexcept
+{
+    for (int off = 0; off < n; off += maxBlock)
+        processChunk (in + off, bc + off, mon + off, juce::jmin (maxBlock, n - off));
+}
+
+void AudioEngine::processChunk (const float* in, float* bc, float* mon, int n) noexcept
+{
+    if (params.readLatest (tmpParams))
+    {
+        voice.setParams (tmpParams);
+        monitor.setParams (tmpParams);
+    }
+
+    rec.pushRaw (in, n);
+    pitch.push (in, n);
+    if (const auto p = pitch.latest(); p.valid) { pitchHz.store (p.hz, std::memory_order_relaxed); pitchClarity.store (p.clarity, std::memory_order_relaxed); }
+    else { pitchHz.store (0.0f, std::memory_order_relaxed); pitchClarity.store (p.clarity, std::memory_order_relaxed); }
+
+    const bool monEnabled = monitorOn.load (std::memory_order_relaxed);
+    const bool monBc = monitorBroadcast.load (std::memory_order_relaxed);
+
+    // monitor path (direct)
+    if (monEnabled && ! monBc)
+    {
+        std::copy (in, in + n, mon);
+        monitor.process (mon, n);
+    }
+
+    // broadcast path
+    std::copy (in, in + n, bc);
+    voice.process (bc, n);
+
+    const bool open = ! muted.load (std::memory_order_relaxed)
+                      && (! pttEnabled.load (std::memory_order_relaxed) || pttDown.load (std::memory_order_relaxed));
+    const float step = static_cast<float> (1.0 / (0.005 * sr));  // 5 ms mute ramp
+    const float tgt = open ? 1.0f : 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        muteCur += juce::jlimit (-step, step, tgt - muteCur);
+        bc[i] *= muteCur;
+    }
+
+    board.process (bc, padAll.data(), padOnly.data(), n);
+    for (int i = 0; i < n; ++i) bc[i] = juce::jlimit (-1.0f, 1.0f, bc[i]);
+
+    rec.pushBroadcast (bc, n);
+    if (secondaryActive.load (std::memory_order_relaxed)) sec.push (bc, n);
+
+    // monitor mix + volume
+    const float mg = monEnabled ? monitorGain.load (std::memory_order_relaxed) : 0.0f;
+    const float mstep = (mg - monCur) / static_cast<float> (n);
+    float mp = 0.0f, bp = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        float x;
+        if (monEnabled) x = monBc ? bc[i] + padOnly[static_cast<size_t> (i)] : mon[i] + padAll[static_cast<size_t> (i)];
+        else x = 0.0f;
+        monCur += mstep;
+        mon[i] = juce::jlimit (-1.0f, 1.0f, x * monCur);
+        mp = juce::jmax (mp, std::abs (mon[i]));
+        bp = juce::jmax (bp, std::abs (bc[i]));
+    }
+    const float decay = std::exp (-static_cast<float> (n) / (0.3f * static_cast<float> (sr)));
+    monPeak.store (juce::jmax (mp, monPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
+    bcPeak.store (juce::jmax (bp, bcPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
+}

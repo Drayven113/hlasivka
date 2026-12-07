@@ -13,13 +13,19 @@ juce_add_gui_app(Hlasivka
   NEEDS_WEBVIEW2 TRUE
   NEEDS_CURL FALSE)
 
-target_sources(Hlasivka PRIVATE src/Main.cpp src/MainComponent.cpp src/MainComponent.h)
+target_sources(Hlasivka PRIVATE
+  src/Main.cpp src/MainComponent.cpp src/MainComponent.h
+  src/AudioEngine.cpp src/AudioEngine.h src/SecondaryOutput.cpp src/SecondaryOutput.h
+  src/Soundboard.cpp src/Soundboard.h src/Recorder.cpp src/Recorder.h
+  src/Storage.cpp src/Storage.h src/Bridge.cpp src/Bridge.h src/SelfTest.cpp src/SelfTest.h)
 
 target_compile_definitions(Hlasivka PRIVATE
   JUCE_WEB_BROWSER=1
   JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
   JUCE_USE_CURL=0
   JUCE_ASIO=0
+  JUCE_MODAL_LOOPS_PERMITTED=1
+  JUCE_USE_MP3AUDIOFORMAT=1
   JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:Hlasivka,JUCE_PRODUCT_NAME>"
   JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
   JUCE_STRICT_REFCOUNTEDPOINTER=1)
@@ -29,3 +35,19 @@ target_link_libraries(Hlasivka PRIVATE
   juce::juce_gui_extra juce::juce_audio_utils juce::juce_audio_devices
   juce::juce_audio_formats juce::juce_dsp
   juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+if(MSVC)
+  target_compile_options(Hlasivka PRIVATE /utf-8)  # Czech string literals in the sources are UTF-8
+endif()
+
+# Headless self test (storage, soundboard, engine offline render, bridge). JUCE needs an X display on Linux.
+if(HLAS_BUILD_TESTS)
+  find_program(HLAS_XVFB_RUN xvfb-run)
+  if(WIN32 OR APPLE)
+    add_test(NAME hlas_app_selftest COMMAND Hlasivka --selftest)
+  elseif(HLAS_XVFB_RUN)
+    add_test(NAME hlas_app_selftest COMMAND ${HLAS_XVFB_RUN} -a $<TARGET_FILE:Hlasivka> --selftest)
+  else()
+    message(WARNING "xvfb-run not found: hlas_app_selftest not registered")
+  endif()
+endif()

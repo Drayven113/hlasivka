@@ -1,7 +1,5 @@
 #include "MainComponent.h"
 
-#include <hlas/version.h>
-
 #include "HlasUiData.h"
 
 namespace
@@ -63,7 +61,18 @@ MainComponent::MainComponent()
     addAndMakeVisible (*web);
     web->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
+    bridge = std::make_unique<Bridge> (Bridge::Options{});
+    bridge->emit = [this] (const juce::String& event, const juce::var& payload)
+    {
+        web->emitEventIfBrowserIsVisible (juce::Identifier (event), payload);
+    };
+
     setSize (1280, 800);
+}
+
+MainComponent::~MainComponent()
+{
+    bridge.reset();  // stops the engine before the web view goes away
 }
 
 void MainComponent::resized() { web->setBounds (getLocalBounds()); }
@@ -71,18 +80,6 @@ void MainComponent::resized() { web->setBounds (getLocalBounds()); }
 void MainComponent::handleCall (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
 {
     const auto method = args.size() > 0 ? args[0].toString() : juce::String();
-
-    if (method == "ping")
-    {
-        auto* result = new juce::DynamicObject();
-        result->setProperty ("ok", true);
-        result->setProperty ("version", juce::String (hlas::versionString()));
-        done (juce::var (result));
-        return;
-    }
-
-    auto* result = new juce::DynamicObject();
-    result->setProperty ("ok", false);
-    result->setProperty ("error", "unknown method: " + method);
-    done (juce::var (result));
+    const auto a = args.size() > 1 ? args[1] : juce::var();
+    bridge->call (method, a, [done = std::move (done)] (const juce::var& v) { done (v); });
 }

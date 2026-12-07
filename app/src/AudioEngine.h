@@ -1,0 +1,131 @@
+// AudioEngine: mic in -> processing -> headphones (monitor) + virtual mic (broadcast), soundboard, recorder.
+//
+// Signal flow per block (all mono float, chains chunk internally):
+//   input (one channel, or L+R average) -> raw tap (Recorder FIFO, PitchDetector, peaks)
+//     -> MonitorChain -> [+ monitor pads] -> monitor volume -> headphones          (source "direct")
+//     -> VoiceChain -> mute/PTT ramp -> Soundboard (ducking + pads) -> clamp +-1 -> broadcast
+//          broadcast -> Recorder replay FIFO, SecondaryOutput FIFO (virtual mic device)
+//          source "broadcast": headphones = broadcast mix + monitor-only pads
+//   Same device for monitor and broadcast: SecondaryOutput is skipped; the main output carries the monitor mix when the
+//   monitor is on and the broadcast mix otherwise.
+//
+// Threading: setters and start()/stop()/maintain() on the message thread; the audio callback never allocates or locks.
+// Parameters: TripleBuffer<ChainParams> read once per callback. Noise profile: Denoiser::setProfile() only fills a
+// pending slot and raises an atomic flag that the audio thread adopts inside process(), so the message thread may call
+// it while audio runs (never concurrently with itself; this class only calls it from the message thread).
+#pragma once
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include <juce_audio_devices/juce_audio_devices.h>
+
+#include <hlas/analysis/pitch_detector.h>
+#include <hlas/triple_buffer.h>
+#include <hlas/voice_chain.h>
+
+#include "Recorder.h"
+#include "SecondaryOutput.h"
+#include "Soundboard.h"
+
+class AudioEngine : private juce::AudioIODeviceCallback
+{
+public:
+    struct Config
+    {
+        juce::String inputDevice, monitorDevice, broadcastDevice;  // empty = default (broadcast: "CABLE Input" if present)
+        int inputChannel = -1;      // -1 = average of the first two channels, k = mono pick
+        bool lowLatency = false;    // WASAPI exclusive
+        int bufferSamples = 0;      // 0 = smallest offered
+    };
+    struct Info
+    {
+        bool running = false, secondaryOpen = false, sameDevice = false, denoiserActive = false;
+        juce::String deviceType, inputName, outputName, broadcastName;
+        double sampleRate = 0, monitorLatencyMs = 0, broadcastLatencyMs = 0, cpuPercent = 0;
+        int bufferSamples = 0, inputLatencySamples = 0, outputLatencySamples = 0, chainLatencySamples = 0;
+        unsigned long long secondaryUnderruns = 0;
+    };
+    struct Levels { float monitorPeakDb, broadcastPeakDb, pitchHz, pitchClarity; };
+
+    AudioEngine();
+    ~AudioEngine() override;
+
+    std::function<void (const juce::String& kind, const juce::String& textCs)> onToast;  // message thread
+
+    // Opens the devices. Failures become Czech toasts; the engine stays usable (silent) and maintain() retries.
+    void start (const Config&);
+    void stop();
+    void maintain();  // every ~3 s from the message thread: reopen lost main / broadcast devices
+    juce::StringArray inputNames() const;
+    juce::StringArray outputNames() const;
+    juce::StringArray deviceTypes() const;
+    juce::String currentType() const { return dm.getCurrentAudioDeviceType(); }
+    bool vbCableDetected() const;
+    static juce::String findCableInput (const juce::StringArray& outputs);
+
+    // --- control (message thread)
+    void setParams (const hlas::ChainParams& p) { params.write (p); }
+    void setBypass (bool on) { voice.setBypassAll (on); }
+    void setMute (bool m) { muted = m; }
+    void setPtt (bool enabled, bool down) { pttEnabled = enabled; pttDown = down; }
+    void setMonitor (bool enabled, float volumeDb, bool broadcastSource);
+    void setNoiseProfile (const std::vector<float>& binPower);
+    void clearNoiseProfile();
+    bool hasNoiseProfile() const { return ! noiseProfile.empty(); }
+
+    Info info() const;
+    Levels levels() const;
+    const hlas::ChainMeters& chainMeters() const { return voice.meters; }
+    Soundboard& soundboard() { return board; }
+    Recorder& recorder() { return rec; }
+    SecondaryOutput& secondary() { return sec; }
+    double sampleRate() const { return sr; }
+
+    // Offline processing (selftest, and the engine of the device callback). `in` mono; bc = broadcast mix (post mute and
+    // pads), mon = headphone mix (zeros when the monitor is off). Any n.
+    void prepareOffline (double sampleRate, int maxBlock);
+    void processMono (const float* in, float* bc, float* mon, int n) noexcept;
+
+private:
+    void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int, const juce::AudioIODeviceCallbackContext&) override;
+    void audioDeviceAboutToStart (juce::AudioIODevice*) override;
+    void audioDeviceStopped() override { prepared = false; }
+    void audioDeviceError (const juce::String& m) override { mainFailed = true; lastError = m; }
+    void prepareProcessing (double sampleRate, int maxBlock);
+    void processChunk (const float* in, float* bc, float* mon, int n) noexcept;
+    void toast (const char* kind, const juce::String& cs) { if (onToast) onToast (kind, cs); }
+    juce::String openMain();
+    void openSecondary (bool announce);
+
+    juce::AudioDeviceManager dm;
+    SecondaryOutput sec;
+    Soundboard board;
+    Recorder rec;
+    hlas::VoiceChain voice;
+    hlas::MonitorChain monitor;
+    hlas::PitchDetector pitch;
+    hlas::TripleBuffer<hlas::ChainParams> params;
+    hlas::ChainParams tmpParams;
+    std::vector<float> noiseProfile;
+
+    Config cfg;
+    double sr = 48000.0;
+    int maxBlock = 0;
+    std::atomic<bool> prepared { false }, mainFailed { false };
+    juce::String lastError;
+    std::atomic<bool> sameDevice { false };
+    bool started = false, secondaryWanted = false, noCableToastShown = false, secondaryLostToasted = false;
+    std::atomic<bool> secondaryActive { false };
+
+    std::atomic<bool> muted { false }, pttEnabled { false }, pttDown { false };
+    std::atomic<bool> monitorOn { false }, monitorBroadcast { false };
+    std::atomic<float> monitorGain { 0.5f };
+    float muteCur = 1.0f, monCur = 0.0f;
+    std::atomic<float> monPeak { 0.0f }, bcPeak { 0.0f }, pitchHz { 0.0f }, pitchClarity { 0.0f };
+
+    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly;
+    int activeInputs = 0, inputChannelMode = -1;
+};

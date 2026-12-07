@@ -1,0 +1,838 @@
+#include "Bridge.h"
+
+#include <cmath>
+#include <hlas/json.h>
+#include <hlas/version.h>
+
+namespace
+{
+using juce::var;
+
+var newObj() { return var (new juce::DynamicObject()); }
+void put (var& o, const char* k, const var& v) { o.getDynamicObject()->setProperty (k, v); }
+var okVar() { auto o = newObj(); put (o, "ok", true); return o; }
+var fail (const char* code, const juce::String& cs)
+{
+    auto o = newObj();
+    put (o, "ok", false); put (o, "error", code); put (o, "messageCs", cs);
+    return o;
+}
+bool has (const var& a, const char* k) { return a.hasProperty (k); }
+bool getBool (const var& a, const char* k, bool d) { return has (a, k) ? static_cast<bool> (a[k]) : d; }
+double getNum (const var& a, const char* k, double d) { return has (a, k) ? static_cast<double> (a[k]) : d; }
+juce::String getStr (const var& a, const char* k, const juce::String& d = {}) { return has (a, k) ? a[k].toString() : d; }
+var strArray (const juce::StringArray& s) { juce::Array<var> a; for (auto& x : s) a.add (x); return var (a); }
+
+var paramsToVar (const hlas::ChainParams& p)
+{
+    hlas::Profile pr;
+    pr.params = p;
+    return parseJsonVar (hlas::profileToJson (pr))["params"];
+}
+bool paramsFromVar (const var& v, hlas::ChainParams& out)
+{
+    if (v.getDynamicObject() == nullptr) return false;
+    auto wrap = newObj();
+    put (wrap, "params", v);
+    hlas::Profile pr;
+    if (! hlas::profileFromJson (toJsonText (wrap), pr)) return false;
+    out = pr.params;
+    return true;
+}
+hlas::ProfileKind kindFrom (const juce::String& s, hlas::ProfileKind d)
+{
+    if (s == "singing") return hlas::ProfileKind::Singing;
+    if (s == "speaking") return hlas::ProfileKind::Speaking;
+    if (s == "stream") return hlas::ProfileKind::Stream;
+    return d;
+}
+const char* kindName (hlas::ProfileKind k) { return k == hlas::ProfileKind::Singing ? "singing" : k == hlas::ProfileKind::Stream ? "stream" : "speaking"; }
+const char* kStepNames[] = { "level", "silence", "reading", "sibilance", "plosives", "range" };
+
+int stepIndex (const var& v)
+{
+    if (v.isInt() || v.isDouble()) return juce::jlimit (-1, 5, static_cast<int> (v));
+    for (int i = 0; i < 6; ++i) if (v.toString() == kStepNames[i]) return i;
+    return -1;
+}
+juce::String noteName (double midi)
+{
+    static const char* n[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "B", "H" };
+    const int m = static_cast<int> (std::lround (midi));
+    return juce::String (n[((m % 12) + 12) % 12]) + juce::String (m / 12 - 1);
+}
+var metricsVar (const hlas::Measurements& m)
+{
+    auto o = newObj();
+    put (o, "speechPeakDb", m.speechPeakDb); put (o, "noiseFloorDb", m.noiseFloorDb); put (o, "speechRmsDb", m.speechRmsDb);
+    put (o, "snrDb", m.snrDb); put (o, "activeSpeechS", m.activeSpeechS); put (o, "mudExcessDb", m.mudExcessDb);
+    put (o, "sibilanceHz", m.sibilanceHz); put (o, "sibilanceLevelDb", m.sibilanceLevelDb);
+    put (o, "plosivePeakDb", m.plosivePeakDb); put (o, "loudnessRangeDb", m.loudnessRangeDb);
+    put (o, "lowMidi", m.lowMidi); put (o, "highMidi", m.highMidi);
+    put (o, "verifiedLufs", m.verifiedLufs); put (o, "verifiedPeakDb", m.verifiedPeakDb); put (o, "residualNoiseDb", m.residualNoiseDb);
+    return o;
+}
+}  // namespace
+
+// ---------------------------------------------------------------- lifecycle
+Bridge::Bridge (Options o) : store (o.dataDir), openDevices (o.openDevices)
+{
+    store.ensureDefaultProfiles();
+    settings = store.loadSettings();
+    history = store.loadHistory();
+    bests = store.loadBests();
+    baseline = store.loadBaseline();
+
+    eng.onToast = [this] (const juce::String& k, const juce::String& t) { toast (k, t); };
+    eng.soundboard().onChanged = [this] { persistPads(); emitState(); };
+
+    // Pads (decoded in the background).
+    for (auto cfg : store.loadPads())
+    {
+        juce::String err;
+        if (! juce::File (cfg.file).existsAsFile()) { toast ("warn", "Zvuk \"" + cfg.name + "\" už neexistuje, odebírám ho z tabule."); continue; }
+        eng.soundboard().add (cfg, false, err);
+    }
+    persistPads();
+
+    // Current profile.
+    auto profiles = store.listProfiles();
+    StoredProfile sp;
+    if (! store.loadProfile (settings.currentProfileId, sp))
+    {
+        for (auto& p : profiles) if (p.profile.kind == hlas::ProfileKind::Speaking) { sp = p; break; }
+        if (sp.id.isEmpty() && ! profiles.empty()) sp = profiles.front();
+    }
+    activate (sp);
+    eng.soundboard().setDuckDb (settings.duckDb);
+
+    registerMethods();
+    if (openDevices) startEngine();
+    else eng.prepareOffline (48000.0, 1024);
+    startTimerHz (30);
+}
+
+Bridge::~Bridge()
+{
+    stopTimer();
+    for (int i = 0; i < 500 && busy.load() > 0; ++i) juce::Thread::sleep (10);
+    alive->store (false);
+    eng.stop();
+}
+
+void Bridge::toast (const juce::String& kind, const juce::String& textCs)
+{
+    auto o = newObj();
+    put (o, "kind", kind); put (o, "textCs", textCs);
+    if (emit && uiReady) emit ("toast", o);
+    else pendingToasts.push_back (o);
+}
+
+void Bridge::flushPending()
+{
+    if (! emit) return;
+    auto q = std::move (pendingToasts);
+    pendingToasts.clear();
+    for (auto& t : q) emit ("toast", t);
+}
+
+void Bridge::startEngine()
+{
+    AudioEngine::Config c;
+    c.inputDevice = settings.inputDevice; c.monitorDevice = settings.monitorDevice; c.broadcastDevice = settings.broadcastDevice;
+    c.inputChannel = settings.inputChannel; c.lowLatency = settings.lowLatency; c.bufferSamples = settings.bufferSamples;
+    eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, settings.monitorSource == "broadcast");
+    eng.setPtt (settings.pttEnabled, pttDown);
+    eng.setMute (mute);
+    eng.setBypass (bypass);
+    eng.start (c);
+    eng.setParams (current.profile.params);
+}
+
+void Bridge::activate (const StoredProfile& sp)
+{
+    current = sp;
+    dirty = false;
+    eng.setParams (sp.profile.params);
+    if (sp.noiseProfile.empty()) eng.clearNoiseProfile(); else eng.setNoiseProfile (sp.noiseProfile);
+    settings.currentProfileId = sp.id;
+    saveSettings();
+}
+
+void Bridge::runBg (std::function<void()> work, std::function<void()> finish)
+{
+    ++busy;
+    auto flag = alive;
+    juce::Thread::launch ([this, flag, work = std::move (work), finish = std::move (finish)]
+    {
+        work();
+        juce::MessageManager::callAsync ([flag, finish] { if (flag->load()) finish(); });
+        --busy;
+    });
+}
+
+// ---------------------------------------------------------------- JSON builders
+var Bridge::profileVar (const StoredProfile& sp) const
+{
+    auto v = parseJsonVar (hlas::profileToJson (sp.profile));
+    if (v.getDynamicObject() == nullptr) v = newObj();
+    put (v, "id", sp.id);
+    put (v, "hasNoiseProfile", ! sp.noiseProfile.empty());
+    return v;
+}
+
+var Bridge::profilesListVar() const
+{
+    juce::Array<var> a;
+    for (auto& sp : store.listProfiles())
+    {
+        auto o = newObj();
+        put (o, "id", sp.id); put (o, "name", juce::String::fromUTF8 (sp.profile.name.c_str()));
+        put (o, "kind", kindName (sp.profile.kind)); put (o, "hasNoiseProfile", ! sp.noiseProfile.empty());
+        a.add (o);
+    }
+    return var (a);
+}
+
+var Bridge::padVar (const PadConfig& c)
+{
+    auto v = c.toVar();
+    bool playing = false;
+    for (auto& id : eng.soundboard().playingIds()) playing = playing || id == c.id;
+    put (v, "playing", playing);
+    return v;
+}
+
+var Bridge::padsVar()
+{
+    juce::Array<var> a;
+    for (auto& p : eng.soundboard().pads()) a.add (padVar (p));
+    return var (a);
+}
+
+var Bridge::settingsVar() const
+{
+    auto s = newObj();
+    auto m = newObj();
+    put (m, "enabled", settings.monitorEnabled); put (m, "volumeDb", settings.monitorVolumeDb); put (m, "source", settings.monitorSource);
+    put (s, "monitor", m);
+    put (s, "duckDb", settings.duckDb);
+    auto p = newObj();
+    put (p, "enabled", settings.pttEnabled); put (p, "down", pttDown);
+    put (s, "ptt", p);
+    put (s, "mute", mute); put (s, "bypass", bypass); put (s, "firstRun", settings.firstRun);
+    put (s, "hotkeys", settings.hotkeys);
+    return s;
+}
+
+var Bridge::metersVar()
+{
+    const auto& m = eng.chainMeters();
+    const auto lv = eng.levels();
+    const auto in = eng.info();
+    auto o = newObj();
+    put (o, "inputPeakDb", m.inputPeakDb.load()); put (o, "inputRmsDb", m.inputRmsDb.load());
+    put (o, "gateOpen", m.gateOpen.load()); put (o, "gateGainDb", m.gateGainDb.load());
+    put (o, "denoiseVad", m.denoiseVad.load()); put (o, "deesserReductionDb", m.deesserReductionDb.load());
+    put (o, "compGainReductionDb", m.compGainReductionDb.load()); put (o, "limiterReductionDb", m.limiterReductionDb.load());
+    put (o, "outputPeakDb", m.outputPeakDb.load()); put (o, "outputMomentaryLufs", m.outputMomentaryLufs.load());
+    put (o, "outputShortTermLufs", m.outputShortTermLufs.load());
+    put (o, "monitorPeakDb", lv.monitorPeakDb); put (o, "broadcastPeakDb", lv.broadcastPeakDb);
+    put (o, "secondaryUnderruns", static_cast<juce::int64> (in.secondaryUnderruns));
+    put (o, "cpuPercent", in.cpuPercent);
+    put (o, "monitorLatencyMs", in.monitorLatencyMs); put (o, "broadcastLatencyMs", in.broadcastLatencyMs);
+    juce::Array<var> playing;
+    for (auto& id : eng.soundboard().playingIds()) playing.add (id);
+    put (o, "padsPlaying", var (playing));
+    put (o, "muted", mute);
+    return o;
+}
+
+var Bridge::stateVar()
+{
+    const auto in = eng.info();
+    auto s = okVar();
+    put (s, "version", juce::String (hlas::versionString()));
+    put (s, "running", in.running);
+    put (s, "vbcableDetected", eng.vbCableDetected());
+    auto d = newObj();
+    put (d, "types", strArray (eng.deviceTypes())); put (d, "currentType", eng.currentType());
+    put (d, "inputs", strArray (eng.inputNames())); put (d, "outputs", strArray (eng.outputNames()));
+    put (s, "devices", d);
+    auto sel = newObj();
+    put (sel, "input", settings.inputDevice); put (sel, "inputChannel", settings.inputChannel);
+    put (sel, "monitorOutput", settings.monitorDevice); put (sel, "broadcastOutput", settings.broadcastDevice);
+    put (sel, "broadcastResolved", in.broadcastName.isNotEmpty() ? in.broadcastName
+                                       : (settings.broadcastDevice.isNotEmpty() ? settings.broadcastDevice
+                                                                                 : AudioEngine::findCableInput (eng.outputNames())));
+    put (sel, "lowLatency", settings.lowLatency); put (sel, "bufferSamples", settings.bufferSamples);
+    put (s, "selected", sel);
+    put (s, "settings", settingsVar());
+    put (s, "profiles", profilesListVar());
+    put (s, "currentId", current.id);
+    put (s, "profile", profileVar (current));
+    put (s, "dirty", dirty);
+    auto lat = newObj();
+    put (lat, "monitorLatencyMs", in.monitorLatencyMs); put (lat, "broadcastLatencyMs", in.broadcastLatencyMs);
+    put (lat, "sampleRate", in.sampleRate); put (lat, "bufferSamples", in.bufferSamples);
+    put (lat, "inputLatencySamples", in.inputLatencySamples); put (lat, "outputLatencySamples", in.outputLatencySamples);
+    put (lat, "chainLatencySamples", in.chainLatencySamples); put (lat, "secondaryOpen", in.secondaryOpen);
+    put (lat, "sameDevice", in.sameDevice); put (lat, "broadcastDevice", in.broadcastName); put (lat, "deviceType", in.deviceType);
+    put (lat, "denoiserActive", in.denoiserActive);
+    put (s, "latency", lat);
+    put (s, "meters", metersVar());
+    put (s, "pads", padsVar());
+    return s;
+}
+
+void Bridge::emitState()
+{
+    if (emit) emit ("state", stateVar());
+}
+
+// ---------------------------------------------------------------- timer
+void Bridge::timerCallback()
+{
+    eng.soundboard().purgeRetired();
+    if (++tick % 90 == 0) eng.maintain();
+    if (! emit) return;
+    emit ("meters", metersVar());
+
+    const auto lv = eng.levels();
+    auto p = newObj();
+    const double midi = lv.pitchHz > 0.0f ? 69.0 + 12.0 * std::log2 (lv.pitchHz / 440.0) : 0.0;
+    put (p, "hz", lv.pitchHz); put (p, "midi", midi);
+    put (p, "cents", lv.pitchHz > 0.0f ? (midi - std::round (midi)) * 100.0 : 0.0);
+    put (p, "clarity", lv.pitchClarity); put (p, "noteCs", lv.pitchHz > 0.0f ? noteName (midi) : juce::String());
+    emit ("pitch", p);
+
+    if (eng.recorder().capturing() && calibStep >= 0)
+    {
+        auto c = newObj();
+        put (c, "step", kStepNames[calibStep]); put (c, "seconds", eng.recorder().captureSeconds());
+        put (c, "peakDb", eng.chainMeters().inputPeakDb.load()); put (c, "rmsDb", eng.chainMeters().inputRmsDb.load());
+        emit ("calib.level", c);
+    }
+}
+
+// ---------------------------------------------------------------- dispatch
+void Bridge::call (const juce::String& method, const var& args, Done done)
+{
+    if (auto it = sync.find (method); it != sync.end())
+    {
+        done (it->second (args));
+        return;
+    }
+    if (auto it = async.find (method); it != async.end())
+    {
+        it->second (args, std::move (done));
+        return;
+    }
+    done (fail ("unknown_method", "Neznámá metoda: " + method));
+}
+
+juce::var Bridge::coachFinish (const juce::String& ex, double target, const std::vector<hlas::PitchFrame>& tr)
+{
+    using namespace hlas::coach;
+    auto r = okVar();
+    put (r, "exercise", ex);
+    SessionRecord rec;
+    rec.exercise = ex.toStdString();
+    rec.dateIso = Storage::nowIso().toStdString();
+    bool usable = ! tr.empty();
+    double score = 0.0;
+    if (ex == "S1")
+    {
+        const auto s = scoreWarmup (tr);
+        put (r, "pass", s.pass); put (r, "voicedS", s.voicedS); put (r, "longestBreakS", s.longestBreakS);
+        rec.durationS = s.voicedS; score = s.pass ? 100.0 : 0.0; usable = s.voicedS > 0.0;
+    }
+    else if (ex == "S2")
+    {
+        const auto s = scoreRange (tr);
+        usable = s.ok;
+        put (r, "lowMidi", s.lowMidi); put (r, "highMidi", s.highMidi); put (r, "lowHz", s.lowHz); put (r, "highHz", s.highHz);
+        put (r, "lowNote", juce::String (s.lowNote)); put (r, "highNote", juce::String (s.highNote)); put (r, "cracks", s.cracks);
+        rec.lowMidi = s.lowMidi; rec.highMidi = s.highMidi; rec.cracks = s.cracks;
+    }
+    else if (ex == "S3")
+    {
+        const auto s = scorePitchMatch (tr, target);
+        usable = s.ok;
+        static const char* tiers[] = { "miss", "ok", "good", "great" };
+        put (r, "meanCents", s.meanCents); put (r, "sdCents", s.sdCents); put (r, "score", s.score);
+        put (r, "tier", tiers[static_cast<int> (s.tier)]); put (r, "targetMidi", target);
+        rec.targetMidi = target; rec.meanCents = s.meanCents; rec.sdCents = s.sdCents; score = s.score;
+    }
+    else if (ex == "S6")
+    {
+        const auto s = scoreSustain (tr);
+        usable = s.ok;
+        put (r, "durationS", s.durationS); put (r, "sdCents", s.sdCents); put (r, "driftCentsPerS", s.driftCentsPerS);
+        put (r, "vibratoRateHz", s.vibratoRateHz); put (r, "vibratoExtentCents", s.vibratoExtentCents); put (r, "hasVibrato", s.hasVibrato);
+        rec.durationS = s.durationS; rec.sdCents = s.sdCents; rec.driftCentsPerS = s.driftCentsPerS;
+    }
+    else if (ex == "S7")
+    {
+        const double mpt = maxPhonationTimeS (tr);
+        usable = mpt > 0.0;
+        put (r, "mptS", mpt);
+        rec.mptS = mpt; rec.durationS = mpt;
+    }
+    else if (ex == "T1")
+    {
+        const auto s = speakingStats (tr);
+        usable = s.ok;
+        put (r, "medianHz", s.medianHz); put (r, "sdSemitones", s.sdSemitones); put (r, "rangeSemitones", s.rangeSemitones);
+        rec.medianHz = s.medianHz;
+        if (s.ok) lastT1 = s;
+    }
+    else if (ex == "T5")
+    {
+        if (! baseline.ok) return fail ("no_baseline", "Nejdřív změř a ulož základní hlas (cvičení T1, pak „Nastavit základ“).");
+        const auto e = expressiveness (speakingStats (tr), baseline);
+        usable = e.ok;
+        put (r, "sdRatio", e.sdRatio); put (r, "rangeRatio", e.rangeRatio);
+        score = juce::jlimit (0.0, 100.0, e.sdRatio * 50.0);
+    }
+    else
+        return fail ("bad_exercise", "Neznámé cvičení: " + ex);
+
+    put (r, "ok", usable);
+    put (r, "score", score);
+    if (! usable)
+    {
+        put (r, "messageCs", "Nezachytil jsem použitelný hlas. Zkus to znovu blíž k mikrofonu a hlasitěji.");
+        return r;
+    }
+    rec.score = score;
+    const int flags = updatePersonalBests (bests, rec);
+    history.push_back (rec);
+    bests.weekSessions = countWeekSessions (history, rec.dateIso);
+    store.saveHistory (history);
+    store.saveBests (bests);
+    juce::Array<var> nb;
+    if (flags & kBestPitch) nb.add ("pitch");
+    if (flags & kBestSustain) nb.add ("sustain");
+    if (flags & kBestMpt) nb.add ("mpt");
+    if (flags & kBestRange) nb.add ("range");
+    put (r, "newBests", var (nb));
+    return r;
+}
+
+void Bridge::registerMethods()
+{
+    auto bestsVar = [this]
+    {
+        auto o = parseJsonVar (hlas::coach::bestsToJson (bests));
+        if (o.getDynamicObject() == nullptr) o = newObj();
+        return o;
+    };
+    auto stateReply = [this] { return stateVar(); };
+
+    sync["ping"] = [] (const var&) { auto o = okVar(); put (o, "version", juce::String (hlas::versionString())); return o; };
+    sync["getState"] = [this, stateReply] (const var&)
+    {
+        uiReady = true;  // the page is alive: deliver toasts queued during start-up
+        juce::MessageManager::callAsync ([flag = alive, this] { if (flag->load()) flushPending(); });
+        return stateReply();
+    };
+
+    auto reopen = [this, stateReply]
+    {
+        saveSettings();
+        startEngine();
+        auto s = stateReply();
+        if (emit) emit ("state", s);
+        return s;
+    };
+    sync["setDevices"] = [this, reopen] (const var& a)
+    {
+        if (has (a, "input")) settings.inputDevice = getStr (a, "input");
+        if (has (a, "inputChannel")) settings.inputChannel = juce::jlimit (-1, 63, static_cast<int> (getNum (a, "inputChannel", -1)));
+        if (has (a, "monitorOutput")) settings.monitorDevice = getStr (a, "monitorOutput");
+        if (has (a, "broadcastOutput")) settings.broadcastDevice = getStr (a, "broadcastOutput");
+        if (has (a, "bufferSamples")) settings.bufferSamples = juce::jlimit (0, 8192, static_cast<int> (getNum (a, "bufferSamples", 0)));
+        return reopen();
+    };
+    sync["setLowLatency"] = [this, reopen] (const var& a) { settings.lowLatency = getBool (a, "on", false); return reopen(); };
+    sync["setMonitor"] = [this] (const var& a)
+    {
+        settings.monitorEnabled = getBool (a, "enabled", settings.monitorEnabled);
+        settings.monitorVolumeDb = juce::jlimit (-60.0f, 0.0f, static_cast<float> (getNum (a, "volumeDb", settings.monitorVolumeDb)));
+        if (has (a, "source")) settings.monitorSource = getStr (a, "source") == "broadcast" ? "broadcast" : "direct";
+        eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, settings.monitorSource == "broadcast");
+        saveSettings();
+        auto o = okVar();
+        put (o, "monitor", settingsVar()["monitor"]);
+        return o;
+    };
+    sync["setParams"] = [this] (const var& a)
+    {
+        hlas::ChainParams p;
+        if (! paramsFromVar (a["params"], p)) return fail ("bad_args", "Neplatné parametry zvuku.");
+        current.profile.params = p;
+        eng.setParams (p);
+        dirty = true;
+        auto o = okVar();
+        put (o, "params", paramsToVar (p)); put (o, "dirty", true);
+        return o;
+    };
+    sync["setBypass"] = [this] (const var& a) { bypass = getBool (a, "on", false); eng.setBypass (bypass); auto o = okVar(); put (o, "bypass", bypass); return o; };
+    sync["setMute"] = [this] (const var& a) { mute = getBool (a, "on", false); eng.setMute (mute); auto o = okVar(); put (o, "mute", mute); return o; };
+    sync["setPtt"] = [this] (const var& a)
+    {
+        const bool was = settings.pttEnabled;
+        settings.pttEnabled = getBool (a, "enabled", settings.pttEnabled);
+        pttDown = getBool (a, "down", pttDown);
+        eng.setPtt (settings.pttEnabled, pttDown);
+        if (was != settings.pttEnabled) saveSettings();
+        auto o = okVar();
+        put (o, "ptt", settingsVar()["ptt"]);
+        return o;
+    };
+    sync["setSettings"] = [this] (const var& a)
+    {
+        if (has (a, "duckDb")) { settings.duckDb = juce::jlimit (-30.0f, 0.0f, static_cast<float> (getNum (a, "duckDb", -8))); eng.soundboard().setDuckDb (settings.duckDb); }
+        if (has (a, "hotkeys") && a["hotkeys"].getDynamicObject() != nullptr) settings.hotkeys = a["hotkeys"];
+        if (has (a, "firstRun")) settings.firstRun = getBool (a, "firstRun", true);
+        saveSettings();
+        auto o = okVar();
+        put (o, "settings", settingsVar());
+        return o;
+    };
+
+    // ---- profiles
+    sync["profiles.list"] = [this] (const var&) { auto o = okVar(); put (o, "profiles", profilesListVar()); put (o, "currentId", current.id); return o; };
+    sync["profiles.load"] = [this] (const var& a)
+    {
+        StoredProfile sp;
+        if (! store.loadProfile (getStr (a, "id"), sp)) return fail ("not_found", "Profil se nepodařilo načíst.");
+        activate (sp);
+        auto o = okVar(); put (o, "profile", profileVar (current));
+        return o;
+    };
+    sync["profiles.save"] = [this] (const var&)
+    {
+        if (! store.saveProfile (current)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        dirty = false;
+        auto o = okVar(); put (o, "profile", profileVar (current));
+        return o;
+    };
+    sync["profiles.saveAs"] = [this] (const var& a)
+    {
+        const auto name = getStr (a, "name").trim();
+        if (name.isEmpty()) return fail ("bad_args", "Zadej název profilu.");
+        StoredProfile sp = current;
+        sp.profile.name = name.toStdString();
+        sp.profile.kind = kindFrom (getStr (a, "kind"), sp.profile.kind);
+        sp.profile.createdIso = Storage::nowIso().toStdString();
+        sp.id = store.uniqueIdForName (name);
+        if (! store.saveProfile (sp)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        activate (sp);
+        auto o = okVar(); put (o, "profile", profileVar (current));
+        return o;
+    };
+    sync["profiles.delete"] = [this] (const var& a)
+    {
+        const auto id = getStr (a, "id");
+        if (! store.deleteProfile (id)) return fail ("not_found", "Profil se nepodařilo smazat.");
+        if (id == current.id)
+        {
+            store.ensureDefaultProfiles();  // never leave the app without any profile
+            auto all = store.listProfiles();
+            if (! all.empty()) activate (all.front());
+        }
+        auto o = okVar(); put (o, "profiles", profilesListVar()); put (o, "currentId", current.id);
+        return o;
+    };
+    sync["profiles.rename"] = [this] (const var& a)
+    {
+        const auto id = getStr (a, "id"), name = getStr (a, "name").trim();
+        StoredProfile sp;
+        if (name.isEmpty() || ! store.loadProfile (id, sp)) return fail ("bad_args", "Profil nelze přejmenovat.");
+        sp.profile.name = name.toStdString();
+        const bool sameStem = juce::File::createLegalFileName (name).trim() == id;
+        if (! sameStem) sp.id = store.uniqueIdForName (name);
+        if (! store.saveProfile (sp)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        if (sp.id != id) store.deleteProfile (id);
+        if (id == current.id) { current.id = sp.id; current.profile.name = sp.profile.name; settings.currentProfileId = sp.id; saveSettings(); }
+        auto o = okVar(); put (o, "profile", profileVar (sp));
+        return o;
+    };
+    sync["profiles.exportPath"] = [this] (const var& a)
+    {
+        const auto f = store.profileFile (getStr (a, "id"));
+        if (! f.existsAsFile()) return fail ("not_found", "Profil neexistuje.");
+        auto o = okVar(); put (o, "path", f.getFullPathName());
+        return o;
+    };
+    sync["profiles.import"] = [this] (const var& a)
+    {
+        StoredProfile sp;
+        if (! store.importProfile (juce::File (getStr (a, "path")), sp)) return fail ("bad_file", "Soubor není platný profil Hlasivky.");
+        auto o = okVar(); put (o, "profile", profileVar (sp));
+        return o;
+    };
+
+    auto pick = [this] (const var& a, Done done)
+    {
+        const auto kind = getStr (a, "kind", "audio");
+        const bool profile = kind == "profile";
+        chooser = std::make_unique<juce::FileChooser> (profile ? "Vyber profil" : "Vyber zvukový soubor", juce::File(),
+                                                       profile ? "*.json" : "*.wav;*.mp3;*.flac;*.ogg");
+        auto flag = alive;
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [flag, done] (const juce::FileChooser& fc)
+                              {
+                                  if (! flag->load()) return;
+                                  auto o = okVar();
+                                  put (o, "path", fc.getResult().getFullPathName());
+                                  done (o);
+                              });
+    };
+    async["pickFile"] = pick;
+    async["pads.pickFile"] = [pick] (const var&, Done done) { pick (newObj(), std::move (done)); };
+
+    // ---- calibration
+    sync["calib.begin"] = [this] (const var& a)
+    {
+        calibKind = kindFrom (getStr (a, "kind"), hlas::ProfileKind::Speaking);
+        calibrator.begin (eng.sampleRate(), calibKind, current.profile.params);
+        calibActive = true; hasCalibResult = false; calibStep = -1;
+        auto o = okVar();
+        juce::StringArray s; for (auto* n : kStepNames) s.add (n);
+        put (o, "steps", strArray (s));
+        return o;
+    };
+    sync["calib.startStep"] = [this] (const var& a)
+    {
+        const int idx = stepIndex (a["step"]);
+        if (! calibActive || idx < 0) return fail ("bad_state", "Nejdřív spusť kalibraci.");
+        if (openDevices && ! eng.info().running) return fail ("no_audio", "Mikrofon neběží, zkontroluj zvuková zařízení.");
+        calibrator.clearStep (static_cast<hlas::CalibStep> (idx));
+        calibStep = idx;
+        eng.recorder().beginCapture();
+        auto o = okVar(); put (o, "step", kStepNames[idx]);
+        return o;
+    };
+    async["calib.stopStep"] = [this] (const var&, Done done)
+    {
+        if (! calibActive || calibStep < 0 || ! eng.recorder().capturing()) { done (fail ("bad_state", "Žádný krok se nenahrává.")); return; }
+        const int idx = calibStep;
+        calibStep = -1;
+        auto samples = std::make_shared<std::vector<float>> (eng.recorder().endCapture());
+        auto rep = std::make_shared<hlas::StepReport>();
+        runBg ([this, idx, samples, rep]
+               {
+                   const auto step = static_cast<hlas::CalibStep> (idx);
+                   calibrator.addAudio (step, samples->data(), samples->size());
+                   *rep = calibrator.finishStep (step);
+               },
+               [idx, rep, done]
+               {
+                   auto o = okVar();
+                   put (o, "step", kStepNames[idx]);
+                   auto r = newObj();
+                   put (r, "ok", rep->ok); put (r, "messageCs", juce::String::fromUTF8 (rep->messageCs.c_str()));
+                   auto m = newObj();
+                   for (auto& kv : rep->metrics) put (m, kv.first.c_str(), kv.second);
+                   put (r, "metrics", m);
+                   put (o, "report", r);
+                   done (o);
+               });
+    };
+    async["calib.compute"] = [this] (const var&, Done done)
+    {
+        if (! calibActive) { done (fail ("bad_state", "Nejdřív spusť kalibraci.")); return; }
+        auto res = std::make_shared<hlas::CalibrationResult>();
+        runBg ([this, res] { *res = calibrator.compute(); },
+              [this, res, done]
+              {
+                  calibResult = *res;
+                  hasCalibResult = true;
+                  auto o = okVar();
+                  put (o, "params", paramsToVar (res->params));
+                  juce::Array<var> ex;
+                  for (auto& s : res->explanationCs) ex.add (juce::String::fromUTF8 (s.c_str()));
+                  put (o, "explanation", var (ex));
+                  put (o, "metrics", metricsVar (res->m));
+                  put (o, "hasNoiseProfile", ! res->noiseProfile.empty());
+                  done (o);
+              });
+    };
+    sync["calib.apply"] = [this] (const var& a)
+    {
+        if (! hasCalibResult) return fail ("bad_state", "Kalibrace ještě nemá výsledek.");
+        const auto name = getStr (a, "name", "Kalibrace").trim();
+        StoredProfile sp;
+        sp.profile.name = (name.isEmpty() ? juce::String ("Kalibrace") : name).toStdString();
+        sp.profile.kind = kindFrom (getStr (a, "kind"), calibKind);
+        sp.profile.params = calibResult.params;
+        sp.profile.createdIso = Storage::nowIso().toStdString();
+        sp.noiseProfile = calibResult.noiseProfile;
+        sp.id = store.uniqueIdForName (juce::String::fromUTF8 (sp.profile.name.c_str()));
+        if (! store.saveProfile (sp)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        activate (sp);
+        calibActive = false;
+        auto o = okVar(); put (o, "profile", profileVar (current));
+        emitState();
+        return o;
+    };
+    sync["calib.cancel"] = [this] (const var&)
+    {
+        if (eng.recorder().capturing()) eng.recorder().endCapture();
+        calibActive = false; calibStep = -1; hasCalibResult = false;
+        return okVar();
+    };
+
+    // ---- coach
+    sync["coach.start"] = [this] (const var& a)
+    {
+        if (openDevices && ! eng.info().running) return fail ("no_audio", "Mikrofon neběží, zkontroluj zvuková zařízení.");
+        coachExercise = getStr (a, "exercise");
+        coachTarget = getNum (a, "targetMidi", 0.0);
+        if (coachExercise.isEmpty()) return fail ("bad_args", "Chybí cvičení.");
+        eng.recorder().beginCapture();
+        return okVar();
+    };
+    async["coach.stop"] = [this, bestsVar] (const var&, Done done)
+    {
+        if (coachExercise.isEmpty() || ! eng.recorder().capturing()) { done (fail ("bad_state", "Cvičení neběží.")); return; }
+        const auto ex = coachExercise;
+        const auto target = coachTarget;
+        coachExercise = {};
+        auto samples = std::make_shared<std::vector<float>> (eng.recorder().endCapture());
+        auto track = std::make_shared<std::vector<hlas::PitchFrame>>();
+        const double sr = eng.sampleRate();
+        runBg ([samples, track, sr] { *track = hlas::PitchDetector::track (samples->data(), samples->size(), sr); },
+               [this, ex, target, track, done, bv = bestsVar]
+               {
+                   auto r = coachFinish (ex, target, *track);
+                   auto o = okVar();
+                   if (! static_cast<bool> (r["ok"]) && r.hasProperty ("error")) { done (r); return; }
+                   put (o, "result", r);
+                   put (o, "newBests", r.hasProperty ("newBests") ? r["newBests"] : var (juce::Array<var>()));
+                   put (o, "bests", bv());
+                   done (o);
+               });
+    };
+    sync["coach.history"] = [this, bestsVar] (const var&)
+    {
+        auto o = okVar();
+        put (o, "sessions", parseJsonVar (hlas::coach::sessionsToJson (history))["sessions"]);
+        bests.weekSessions = hlas::coach::countWeekSessions (history, Storage::nowIso().toStdString());
+        put (o, "bests", bestsVar());
+        if (baseline.ok)
+        {
+            auto bl = newObj();
+            put (bl, "medianHz", baseline.medianHz); put (bl, "sdSemitones", baseline.sdSemitones); put (bl, "rangeSemitones", baseline.rangeSemitones);
+            put (o, "baseline", bl);
+        }
+        else
+            put (o, "baseline", var());
+        return o;
+    };
+    sync["coach.setBaseline"] = [this] (const var&)
+    {
+        if (! lastT1.ok) return fail ("no_t1", "Nejdřív dokonči cvičení T1 (mluvní výška).");
+        baseline = lastT1;
+        store.saveBaseline (baseline);
+        auto bl = newObj();
+        put (bl, "medianHz", baseline.medianHz); put (bl, "sdSemitones", baseline.sdSemitones); put (bl, "rangeSemitones", baseline.rangeSemitones);
+        auto o = okVar(); put (o, "baseline", bl);
+        return o;
+    };
+
+    // ---- pads
+    sync["pads.add"] = [this] (const var& a)
+    {
+        const juce::File src (getStr (a, "filePath"));
+        if (! src.existsAsFile()) return fail ("not_found", "Soubor neexistuje.");
+        juce::File dest = src;
+        if (! src.isAChildOf (store.soundsDir()))
+        {
+            dest = store.soundsDir().getNonexistentChildFile (src.getFileNameWithoutExtension(), src.getFileExtension(), false);
+            if (! src.copyFileTo (dest)) return fail ("copy_failed", "Soubor se nepodařilo zkopírovat do složky aplikace.");
+        }
+        PadConfig cfg;
+        cfg.file = dest.getFullPathName();
+        cfg.name = getStr (a, "name", src.getFileNameWithoutExtension());
+        cfg.colour = static_cast<int> (eng.soundboard().pads().size() % 16);
+        juce::String err;
+        const auto id = eng.soundboard().add (cfg, false, err);
+        if (id.isEmpty()) return fail ("add_failed", err);
+        persistPads();
+        auto o = okVar();
+        for (auto& p : eng.soundboard().pads()) if (p.id == id) put (o, "pad", padVar (p));
+        return o;
+    };
+    sync["pads.update"] = [this] (const var& a)
+    {
+        const auto id = getStr (a, "id");
+        for (auto p : eng.soundboard().pads())
+        {
+            if (p.id != id) continue;
+            auto merged = p.toVar();
+            if (auto* src = a.getDynamicObject())
+                for (auto& kv : src->getProperties()) merged.getDynamicObject()->setProperty (kv.name, kv.value);
+            auto n = PadConfig::fromVar (merged);
+            n.id = p.id;
+            eng.soundboard().update (n);
+            persistPads();
+            auto o = okVar(); put (o, "pad", padVar (n));
+            return o;
+        }
+        return fail ("not_found", "Pad neexistuje.");
+    };
+    sync["pads.remove"] = [this] (const var& a)
+    {
+        const auto id = getStr (a, "id");
+        juce::File file;
+        for (auto& p : eng.soundboard().pads()) if (p.id == id) file = juce::File (p.file);
+        if (! eng.soundboard().remove (id)) return fail ("not_found", "Pad neexistuje.");
+        bool shared = false;
+        for (auto& p : eng.soundboard().pads()) shared = shared || juce::File (p.file) == file;
+        if (! shared && file.isAChildOf (store.soundsDir())) file.deleteFile();
+        persistPads();
+        auto o = okVar(); put (o, "pads", padsVar());
+        return o;
+    };
+    sync["pads.play"] = [this] (const var& a) { return eng.soundboard().play (getStr (a, "id")) ? okVar() : fail ("not_found", "Pad neexistuje."); };
+    sync["pads.stopAll"] = [this] (const var&) { eng.soundboard().stopAll(); return okVar(); };
+
+    // ---- misc
+    sync["replay.save"] = [this] (const var&)
+    {
+        const auto f = store.replaysDir().getChildFile ("Hlasivka-" + juce::Time::getCurrentTime().formatted ("%Y-%m-%d-%H%M%S") + ".wav");
+        juce::String err;
+        if (! eng.recorder().saveReplay (f, err)) return fail ("replay_failed", err);
+        auto o = okVar(); put (o, "path", f.getFullPathName());
+        return o;
+    };
+    sync["openFolder"] = [this] (const var& a)
+    {
+        const auto w = getStr (a, "which", "data");
+        auto d = w == "replays" ? store.replaysDir() : w == "sounds" ? store.soundsDir() : w == "profiles" ? store.profilesDir() : store.dir();
+        d.createDirectory();
+        d.startAsProcess();
+        return okVar();
+    };
+    sync["about"] = [] (const var&)
+    {
+        auto o = okVar();
+        put (o, "name", "Hlasivka"); put (o, "version", juce::String (hlas::versionString()));
+        juce::Array<var> libs;
+        auto lib = [&] (const char* n, const char* l, const char* u)
+        {
+            auto e = newObj(); put (e, "name", n); put (e, "licence", l); put (e, "url", u); libs.add (e);
+        };
+        lib ("RNNoise", "BSD 3-Clause", "https://gitlab.xiph.org/xiph/rnnoise");
+        lib ("libebur128", "MIT", "https://github.com/jiixyj/libebur128");
+        lib ("Signalsmith Stretch", "MIT", "https://github.com/Signalsmith-Audio/signalsmith-stretch");
+        lib ("JUCE (Starter)", "JUCE Starter licence", "https://juce.com");
+        lib ("VB-CABLE", "donationware", "https://vb-cable.com");
+        put (o, "libraries", var (libs));
+        return o;
+    };
+}
