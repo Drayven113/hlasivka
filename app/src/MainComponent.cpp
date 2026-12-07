@@ -1,0 +1,88 @@
+#include "MainComponent.h"
+
+#include <hlas/version.h>
+
+#include "HlasUiData.h"
+
+namespace
+{
+juce::String mimeFor (const juce::String& path)
+{
+    const auto ext = path.fromLastOccurrenceOf (".", false, false).toLowerCase();
+    if (ext == "html") return "text/html";
+    if (ext == "js" || ext == "mjs") return "text/javascript";
+    if (ext == "css") return "text/css";
+    if (ext == "json") return "application/json";
+    if (ext == "svg") return "image/svg+xml";
+    if (ext == "png") return "image/png";
+    if (ext == "woff2") return "font/woff2";
+    if (ext == "woff") return "font/woff";
+    return "application/octet-stream";
+}
+
+std::optional<juce::WebBrowserComponent::Resource> provideResource (const juce::String& url)
+{
+    auto path = url.upToFirstOccurrenceOf ("?", false, false);
+    if (path == "/" || path.isEmpty())
+        path = "/index.html";
+
+    const auto name = path.fromLastOccurrenceOf ("/", false, false);
+    for (int i = 0; i < HlasUiData::namedResourceListSize; ++i)
+    {
+        if (name != HlasUiData::originalFilenames[i])
+            continue;
+
+        int size = 0;
+        const auto* data = HlasUiData::getNamedResource (HlasUiData::namedResourceList[i], size);
+        if (data == nullptr)
+            break;
+
+        const auto* bytes = reinterpret_cast<const std::byte*> (data);
+        return juce::WebBrowserComponent::Resource { std::vector<std::byte> (bytes, bytes + size), mimeFor (name) };
+    }
+    return std::nullopt;
+}
+} // namespace
+
+MainComponent::MainComponent()
+{
+    auto options = juce::WebBrowserComponent::Options{}
+        .withNativeIntegrationEnabled()
+        .withResourceProvider (provideResource)
+        .withNativeFunction ("hlas", [this] (const juce::Array<juce::var>& args, auto done) { handleCall (args, std::move (done)); });
+
+   #if JUCE_WINDOWS
+    options = options
+        .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
+        .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2{}
+            .withUserDataFolder (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                                     .getChildFile ("Hlasivka").getChildFile ("WebView2")));
+   #endif
+
+    web = std::make_unique<juce::WebBrowserComponent> (options);
+    addAndMakeVisible (*web);
+    web->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+
+    setSize (1280, 800);
+}
+
+void MainComponent::resized() { web->setBounds (getLocalBounds()); }
+
+void MainComponent::handleCall (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+{
+    const auto method = args.size() > 0 ? args[0].toString() : juce::String();
+
+    if (method == "ping")
+    {
+        auto* result = new juce::DynamicObject();
+        result->setProperty ("ok", true);
+        result->setProperty ("version", juce::String (hlas::versionString()));
+        done (juce::var (result));
+        return;
+    }
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("ok", false);
+    result->setProperty ("error", "unknown method: " + method);
+    done (juce::var (result));
+}

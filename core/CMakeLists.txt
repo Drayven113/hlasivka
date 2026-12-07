@@ -1,0 +1,8 @@
+add_library(hlas_core STATIC src/version.cpp)
+target_include_directories(hlas_core PUBLIC include)
+target_link_libraries(hlas_core PUBLIC hlas_rnnoise hlas_ebur128 hlas_signalsmith)
+if(MSVC)
+  target_compile_options(hlas_core PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(hlas_core PRIVATE -Wall -Wextra)
+endif()
