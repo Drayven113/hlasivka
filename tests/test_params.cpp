@@ -149,3 +149,11 @@ TEST(profile_json_floats_are_short_and_huge_values_safe) {
   CHECK(profileFromJson("{\"params\":{\"input\":{\"gainDb\":1e300}}}", q));
   CHECK(q.params.input.gainDb == 24.0f);
 }
+
+TEST(profile_json_target_lufs_clamped) {
+  Profile q;
+  CHECK(profileFromJson("{\"params\":{\"output\":{\"targetLufs\":40}}}", q));
+  CHECK(q.params.output.targetLufs == -6.0f);
+  CHECK(profileFromJson("{\"params\":{\"output\":{\"targetLufs\":-99}}}", q));
+  CHECK(q.params.output.targetLufs == -30.0f);
+}

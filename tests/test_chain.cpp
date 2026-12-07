@@ -189,10 +189,13 @@ TEST(chain_params_survive_repeated_prepare) {
 }
 
 TEST(monitor_chain_handles_block_larger_than_max) {
-  MonitorChain m;
-  m.prepare(kSr, 64);
-  m.setParams(allOn());
-  auto x = sine(300.0, 0.3, 5000);
-  m.process(x.data(), 5000);
-  CHECK(finiteAll(x));
+  const auto in = sine(300.0, 0.3, 5000);
+  MonitorChain a, b;
+  a.prepare(kSr, 64); b.prepare(kSr, 64);
+  a.setParams(allOn()); b.setParams(allOn());
+  auto big = in, small = in;
+  a.process(big.data(), 5000);
+  run(b, small, 64);
+  CHECK(finiteAll(big));
+  CHECK(big == small);
 }

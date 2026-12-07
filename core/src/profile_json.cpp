@@ -39,7 +39,8 @@ void clampParams(ChainParams& p) {
   cl(e.reverb.preDelayMs, 0, 200); cl(e.reverb.mix, 0, 1);
   ce(e.voiceFx.type, 0, 6); cl(e.voiceFx.amount, 0, 1);
   cl(p.limiter.ceilingDb, -12, 0); cl(p.limiter.releaseMs, 5, 1000);
-  cl(p.output.gainDb, -24, 0);  // <= 0 so the limiter ceiling always holds cl(p.output.targetLufs, -30, -6);
+  cl(p.output.gainDb, -24, 0);  // <= 0 so the limiter ceiling always holds
+  cl(p.output.targetLufs, -30, -6);
   cl(p.macro.shape, 0, 1); cl(p.macro.intensity, 0, 1);
 }
 
