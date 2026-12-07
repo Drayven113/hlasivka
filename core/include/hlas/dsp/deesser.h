@@ -1,5 +1,7 @@
-// Split-band de-esser: out = x - (1-g) * BP(x). The same band-pass feeds the detector, so with g = 1 the
-// block is bit-transparent apart from float rounding, and only the sibilance band is ever attenuated.
+// Split-band de-esser. A Linkwitz-Riley 4th-order crossover at 0.75 x centre splits the signal:
+// out = LP(x) + g * HP(x), so only the high band is attenuated and magnitude is flat at g = 1.
+// The detector listens to an extra LR4 high-pass on the high band (8th order overall), so presence
+// content (1-3.5 kHz) neither triggers the reduction nor is touched by it.
 #pragma once
 #include "hlas/dsp/biquad.h"
 
@@ -20,7 +22,7 @@ class DeEsser {
  private:
   void updateBand();
   double sr_ = 48000.0;
-  Biquad band_;
+  Biquad lo_[2], hi_[2], det_[2];  // LR4 low / high, extra LR4 detector high-pass (2 sections each)
   float centerHz_ = 5500.0f, thresholdDb_ = -30.0f, maxReductionDb_ = 8.0f;
   float detRelCoef_ = 0.0f, attackCoef_ = 0.0f, releaseCoef_ = 0.0f;
   float env_ = 0.0f, grDb_ = 0.0f;

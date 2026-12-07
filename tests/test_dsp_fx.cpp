@@ -10,7 +10,7 @@
 using namespace dsptest;
 
 TEST(saturation_drive0_mix0_is_transparent) {
-  hlas::Saturation s; s.setDriveDb(0); s.setMix(0); s.prepare(kSr, 512);
+  hlas::Saturation s; s.setDriveDb(0); s.setMix(0); s.prepare(kSr, kMaxBlock);
   auto x = noise(0.2, 9600);
   const auto ref = x;
   s.process(x.data(), int(x.size()));
@@ -23,7 +23,7 @@ TEST(saturation_drive0_mix0_is_transparent) {
 
 TEST(saturation_wet_path_aligned_with_dry) {
   // Low level -> tanh is linear, so wet (mix 1) must equal the delayed input times the comp gain (~1.02 at 0 dB).
-  hlas::Saturation s; s.setDriveDb(0); s.setMix(1); s.prepare(kSr, 512);
+  hlas::Saturation s; s.setDriveDb(0); s.setMix(1); s.prepare(kSr, kMaxBlock);
   auto x = sine(500.0, 0.002, 9600);
   const auto ref = x;
   s.process(x.data(), int(x.size()));
@@ -35,7 +35,7 @@ TEST(saturation_wet_path_aligned_with_dry) {
 }
 
 TEST(saturation_distorts_bounded_and_level_compensated) {
-  hlas::Saturation s; s.setDriveDb(12); s.setMix(1); s.prepare(kSr, 512);
+  hlas::Saturation s; s.setDriveDb(12); s.setMix(1); s.prepare(kSr, kMaxBlock);
   auto x = sine(300.0, 0.25, 24000);  // reference level: -12 dBFS peak
   const auto ref = x;
   s.process(x.data(), int(x.size()));
@@ -46,7 +46,7 @@ TEST(saturation_distorts_bounded_and_level_compensated) {
 
 TEST(saturation_oversampling_limits_aliasing) {
   // 10 kHz at heavy drive: 3rd harmonic (30 kHz) would alias to 18 kHz without oversampling.
-  hlas::Saturation s; s.setDriveDb(24); s.setMix(1); s.prepare(kSr, 512);
+  hlas::Saturation s; s.setDriveDb(24); s.setMix(1); s.prepare(kSr, kMaxBlock);
   auto x = sine(10000.0, 0.25, 48000);
   s.process(x.data(), int(x.size()));
   CHECK(toneDb(x, 18000.0, 4800, 48000) - toneDb(x, 10000.0, 4800, 48000) < -40.0);
@@ -76,45 +76,53 @@ std::vector<float> voice(int n, double rmsOnDb) {
 }
 }  // namespace
 
-// NOTE: the brief asks for white noise. RNNoise (v0.1.1) handles *flat* stationary noise erratically
-// (measured 1..60 dB reduction depending on level/seed: it is out of its training distribution), while
-// coloured noise like real mic hiss/room noise is reliably removed (40+ dB). The test therefore uses
-// pink (1/f) noise at -40 dBFS RMS.
-TEST(denoiser_reduces_noise_at_minus40) {
-  hlas::Denoiser d; d.prepare(kSr, 512); d.setAmount(1.0f);
-  CHECK(d.active() && d.latencySamples() == 480);
-  auto x = pinkNoise(0.01, 96000);  // -40 dBFS RMS
+TEST(denoiser_reduces_white_gaussian_noise) {
+  // Cheap-mic hiss is near white: RNNoise alone barely touches it (~1 dB), the spectral stage removes it.
+  for (const double levelDb : {-40.0, -50.0})
+    for (const uint32_t seed : {1u, 2u}) {
+      hlas::Denoiser d; d.prepare(kSr, kMaxBlock); d.setAmount(1.0f);
+      CHECK(d.active() && d.latencySamples() == 480 + 512);
+      auto x = gaussNoise(std::pow(10.0, levelDb / 20.0), 144000, seed);
+      const auto ref = x;
+      run(d, x, 256);
+      CHECK(rmsDb(ref, 96000, 144000) - rmsDb(x, 96000, 144000) >= 10.0);
+    }
+}
+
+TEST(denoiser_reduces_pink_noise_at_minus40) {
+  hlas::Denoiser d; d.prepare(kSr, kMaxBlock); d.setAmount(1.0f);
+  auto x = pinkNoise(0.01, 144000);  // -40 dBFS RMS
   const auto ref = x;
   run(d, x, 256);
-  CHECK(rmsDb(ref, 48000, 96000) - rmsDb(x, 48000, 96000) >= 10.0);
+  CHECK(rmsDb(ref, 96000, 144000) - rmsDb(x, 96000, 144000) >= 10.0);
 }
 
 TEST(denoiser_preserves_voiced_signal_level) {
   // Ruling: if RNNoise suppressed pure tones, a harmonic pulse train through formant resonators with a
   // syllabic envelope would stand in for voice. In this build plain sines pass too (440 Hz: 0.0 dB), but the
   // pulse-train "voice" is closer to speech and stays the test signal (see voice() above).
-  hlas::Denoiser d; d.prepare(kSr, 512); d.setAmount(1.0f);
-  auto x = voice(144000, -26.0);
+  hlas::Denoiser d; d.prepare(kSr, kMaxBlock); d.setAmount(1.0f);
+  auto x = voice(192000, -26.0);
   const auto ref = x;
   run(d, x, 480);
   const int L = d.latencySamples();
   // Compare the voiced part of the last second (input at i, output at i + latency).
   double ei = 0, eo = 0; int c = 0;
-  for (int i = 96000; i < 143000 - L; ++i)
+  for (int i = 96000; i < 190000 - L; ++i)
     if (std::fmod(i / kSr, 0.4) < 0.25) { ei += double(ref[i]) * ref[i]; eo += double(x[i + L]) * x[i + L]; ++c; }
   CHECK_NEAR(db(std::sqrt(eo / c)), db(std::sqrt(ei / c)), 6.0);
   CHECK(d.vadProbability() >= 0.0f && d.vadProbability() <= 1.0f);
 }
 
 TEST(denoiser_amount0_is_latency_aligned_dry_and_inactive_at_44k1) {
-  hlas::Denoiser d; d.prepare(kSr, 512); d.setAmount(0.0f);
-  auto x = noise(0.1, 4800);
+  hlas::Denoiser d; d.prepare(kSr, kMaxBlock); d.setAmount(0.0f);
+  auto x = noise(0.1, 9600);
   const auto ref = x;
   run(d, x, 77);
   double maxErr = 0;
-  for (int i = 480; i < 4800; ++i) maxErr = std::max(maxErr, double(std::fabs(x[i] - ref[i - 480])));
+  for (int i = d.latencySamples(); i < 9600; ++i) maxErr = std::max(maxErr, double(std::fabs(x[i] - ref[i - d.latencySamples()])));
   CHECK(maxErr < 1e-6);
-  hlas::Denoiser d2; d2.prepare(44100.0, 512);
+  hlas::Denoiser d2; d2.prepare(44100.0, kMaxBlock);
   auto y = noise(0.1, 2000);
   const auto yref = y;
   d2.process(y.data(), int(y.size()));
@@ -125,7 +133,7 @@ TEST(loudness_meter_sine_minus20_reads_minus23_lufs) {
   // BS.1770 single channel: L = -0.691 + 10*log10(mean square of K-weighted signal).
   // 1 kHz sine, 0.1 peak: mean square 0.005; K-weighting at 1 kHz is +0.69 dB (stage 1 shelf, RLB ~0 dB)
   // -> L = -0.691 + (-23.01) + 0.69 = -23.01 LUFS (the -3.01 LUFS = 0 dBFS-sine reference, minus 20 dB).
-  hlas::LoudnessMeter m; m.prepare(kSr, 512);
+  hlas::LoudnessMeter m; m.prepare(kSr, kMaxBlock);
   auto x = sine(1000.0, 0.1, 5 * 48000);
   run(m, x, 480);
   CHECK_NEAR(m.momentaryLufs(), -23.01, 1.0);
@@ -136,7 +144,7 @@ TEST(loudness_meter_sine_minus20_reads_minus23_lufs) {
   m.reset();
   CHECK(m.momentaryLufs() <= -70.0);
   CHECK(m.truePeakDb() <= -100.0);
-  hlas::LoudnessMeter dm; dm.prepare(kSr, 512, true);
+  hlas::LoudnessMeter dm; dm.prepare(kSr, kMaxBlock, true);
   auto y = sine(1000.0, 0.1, 2 * 48000);
   dm.process(y.data(), int(y.size()));
   CHECK_NEAR(dm.momentaryLufs(), -20.0, 1.0);  // dual mono counts the channel twice: +3 LU

@@ -1,12 +1,15 @@
 // Synthetic-signal helpers shared by the DSP tests.
 #pragma once
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <vector>
 
 namespace dsptest {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kSr = 48000.0;
+constexpr int kMaxBlock = 96000;  // largest single process() call any test makes
 
 inline std::vector<float> sine(double f, double amp, int n, double sr = kSr) {
   std::vector<float> v(n);
@@ -20,6 +23,16 @@ inline std::vector<float> noise(double rmsAmp, int n, uint32_t seed = 12345) {
   for (auto& x : v) {
     seed = seed * 1664525u + 1013904223u;
     x = static_cast<float>(a * ((seed >> 8) / 8388608.0 - 1.0));
+  }
+  return v;
+}
+// Gaussian white noise (Box-Muller over the LCG), exact RMS = rmsAmp in expectation.
+inline std::vector<float> gaussNoise(double rmsAmp, int n, uint32_t seed = 4242) {
+  auto u = noise(1.0, 2 * n + 2, seed);  // uniform in +-sqrt(3)
+  std::vector<float> v(n);
+  for (int i = 0; i < n; ++i) {
+    const double a = (u[2 * i] / std::sqrt(3.0) + 1.0) * 0.5 * 0.999998 + 1e-6, b = (u[2 * i + 1] / std::sqrt(3.0) + 1.0) * 0.5;
+    v[i] = static_cast<float>(rmsAmp * std::sqrt(-2.0 * std::log(a)) * std::cos(2.0 * kPi * b));
   }
   return v;
 }

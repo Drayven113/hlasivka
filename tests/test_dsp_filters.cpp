@@ -28,7 +28,7 @@ TEST(util_conversions) {
 }
 
 TEST(biquad_highpass_100hz) {
-  hlas::Biquad b; b.prepare(kSr, 512); b.setHighpass(100.0, 0.7071);
+  hlas::Biquad b; b.prepare(kSr, kMaxBlock); b.setHighpass(100.0, 0.7071);
   CHECK(gainDb(b, 30.0) <= -15.0);
   b.reset();
   CHECK_NEAR(gainDb(b, 1000.0), 0.0, 0.5);
@@ -36,14 +36,14 @@ TEST(biquad_highpass_100hz) {
 }
 
 TEST(biquad_peaking_plus6_at_1k) {
-  hlas::Biquad b; b.prepare(kSr, 512); b.setPeaking(1000.0, 6.0, 1.0);
+  hlas::Biquad b; b.prepare(kSr, kMaxBlock); b.setPeaking(1000.0, 6.0, 1.0);
   CHECK_NEAR(gainDb(b, 1000.0), 6.0, 0.5);
   CHECK_NEAR(b.magnitudeDb(1000.0), 6.0, 0.01);
   CHECK_NEAR(b.magnitudeDb(50.0), 0.0, 0.3);
 }
 
 TEST(biquad_all_types_sane) {
-  hlas::Biquad b; b.prepare(kSr, 512);
+  hlas::Biquad b; b.prepare(kSr, kMaxBlock);
   b.setLowpass(1000, 0.7071);  CHECK_NEAR(b.magnitudeDb(10), 0.0, 0.01); CHECK(b.magnitudeDb(10000) < -30);
   b.setBandpass(1000, 1.0);    CHECK_NEAR(b.magnitudeDb(1000), 0.0, 0.01); CHECK(b.magnitudeDb(30) < -20);
   b.setNotch(1000, 2.0);       CHECK(b.magnitudeDb(1000) < -40); CHECK_NEAR(b.magnitudeDb(100), 0.0, 0.3);
@@ -52,7 +52,7 @@ TEST(biquad_all_types_sane) {
 }
 
 TEST(eq_hpf_and_bands_response) {
-  hlas::ParametricEq eq; eq.prepare(kSr, 512);
+  hlas::ParametricEq eq; eq.prepare(kSr, kMaxBlock);
   CHECK_NEAR(eq.responseDb(1000), 0.0, 1e-9);  // flat by default
   eq.setHpf(100.0f);
   eq.setPeak(0, {1000.0f, 6.0f, 1.0f, true});

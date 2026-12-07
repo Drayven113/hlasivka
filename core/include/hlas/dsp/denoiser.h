@@ -1,8 +1,11 @@
-// RNNoise wrapper (48 kHz only). Any block size works: audio goes through frame FIFOs, latency 480 samples.
-// At other sample rates the block is inactive: audio passes untouched, latency 0.
+// Combined denoiser: SpectralNoiseReducer (stationary hiss) -> RNNoise (speech-aware, 48 kHz only).
+// Any block size works. Latency = spectral latency + 480 samples. At other sample rates the whole block is
+// inactive: audio passes untouched, latency 0.
 #pragma once
 #include <atomic>
 #include <vector>
+
+#include "hlas/dsp/spectral_noise_reducer.h"
 
 struct DenoiseState;
 
@@ -21,16 +24,23 @@ class Denoiser {
   void reset();  // recreates the RNNoise state (allocates): control thread only
   void process(float* data, int n);
 
-  void setAmount(float a) { amount_ = a < 0.0f ? 0.0f : (a > 1.0f ? 1.0f : a); }  // wet/dry, 0..1
+  void setAmount(float a);  // wet/dry for both stages, 0..1
+  void setSpectralReductionDb(float db) { spectral_.setReductionDb(db); }  // default 18
+  // Noise profile passthrough (control thread). See SpectralNoiseReducer.
+  bool learnProfile(const float* noise, size_t n) { return spectral_.learnProfile(noise, n); }
+  bool setProfile(const std::vector<float>& binPower) { return spectral_.setProfile(binPower); }
+  void clearProfile() { spectral_.clearProfile(); }
+
   bool active() const { return active_; }
-  int latencySamples() const { return active_ ? kFrame : 0; }
+  int latencySamples() const { return active_ ? kFrame + SpectralNoiseReducer::kFft : 0; }
   float vadProbability() const { return vad_.load(std::memory_order_relaxed); }
 
  private:
   void processFrame();
+  SpectralNoiseReducer spectral_;
   DenoiseState* st_ = nullptr;
   bool active_ = false;
-  float amount_ = 1.0f;
+  float amount_ = 1.0f, amountCur_ = 1.0f;
   std::atomic<float> vad_{0.0f};
   std::vector<float> in_;       // kFrame, pending input (raw scale)
   std::vector<float> wet_;      // kFrame scratch

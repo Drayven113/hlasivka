@@ -33,7 +33,7 @@ void identicalAcrossBlockSizes(const char* what, Setup setup) {
   const auto in = testSignal();
   std::vector<std::vector<float>> outs;
   for (const int chunk : {int(in.size()), 1, 7, 1024}) {
-    B b; b.prepare(kSr, 1024); setup(b);
+    B b; b.prepare(kSr, kMaxBlock); setup(b);
     auto y = in;
     run(b, y, chunk);
     outs.push_back(y);
@@ -54,7 +54,7 @@ TEST(blocks_identical_for_any_block_size) {
   identicalAcrossBlockSizes<hlas::Limiter>("limiter", [](hlas::Limiter&) {});
   identicalAcrossBlockSizes<hlas::DeEsser>("deesser", [](hlas::DeEsser& d) { d.setThresholdDb(-35); });
   identicalAcrossBlockSizes<hlas::DePlosive>("deplosive", [](hlas::DePlosive&) {});
-  identicalAcrossBlockSizes<hlas::ParametricEq>("eq", [](hlas::ParametricEq& e) { e.prepare(kSr, 1024); e.setHpf(100); e.setPeak(1, {3000, 4, 1.2f, true}); });
+  identicalAcrossBlockSizes<hlas::ParametricEq>("eq", [](hlas::ParametricEq& e) { e.prepare(kSr, kMaxBlock); e.setHpf(100); e.setPeak(1, {3000, 4, 1.2f, true}); });
   identicalAcrossBlockSizes<hlas::Saturation>("saturation", [](hlas::Saturation& s) { s.setDriveDb(10); s.setMix(0.5f); });
   identicalAcrossBlockSizes<hlas::Denoiser>("denoiser", [](hlas::Denoiser& d) { d.setAmount(0.8f); });
 }
@@ -64,7 +64,7 @@ TEST(loudness_meter_block_size_independent) {
   double m[3];
   int k = 0;
   for (const int chunk : {1, 100, 1024}) {
-    hlas::LoudnessMeter l; l.prepare(kSr, 1024);
+    hlas::LoudnessMeter l; l.prepare(kSr, kMaxBlock);
     auto y = in;
     run(l, y, chunk);
     m[k++] = l.momentaryLufs();

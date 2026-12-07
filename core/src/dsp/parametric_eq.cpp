@@ -17,12 +17,15 @@ void ParametricEq::process(float* data, int n) {
 void ParametricEq::update(int i) {
   const EqBand& b = band_[i];
   if (i == kHpf) {
+    const bool was = active_[i];
     active_[i] = hpfFreq_ > 0.0f;
-    if (active_[i]) bq_[i].setHighpass(hpfFreq_, 0.7071);
+    if (active_[i]) { if (!was) bq_[i].reset(); bq_[i].setHighpass(hpfFreq_, 0.7071); }
     return;
   }
+  const bool was = active_[i];
   active_[i] = b.enabled && b.gainDb != 0.0f;
   if (!active_[i]) return;
+  if (!was) bq_[i].reset();  // stale state from before it was bypassed would click
   if (i == kLow) bq_[i].setLowShelf(b.freq, b.gainDb, b.q);
   else if (i == kHigh) bq_[i].setHighShelf(b.freq, b.gainDb, b.q);
   else bq_[i].setPeaking(b.freq, b.gainDb, b.q);
