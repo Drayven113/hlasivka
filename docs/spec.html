@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hlasivka – master plán</title>
+<meta name="claude:search" content="Detailní produktový a technický plán osobní Windows aplikace na zpracování hlasu, efekty, soundboard a trénink zpěvu a mluvení. Obsahuje signálový řetězec, průvodce automatickou kalibrací, knihovnu cvičení, roadmapu, rizika a zdroje. Tmavě fialový studiový vzhled s červenou kontrolkou nahrávání. Podobné Voicemodu, Voicemeeteru nebo SteelSeries Sonar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sebevědomý produktový plán, technicky přesný, bez marketingu
+   IDEA: studiový channel strip – hlas teče zleva doprava přes moduly
+   PICTURE: syrová vlna → řetězec modulů → čistá vlna, s kontrolkou REC
+   COLOUR+TYPE: lilek #24122b dominantní, levandulová podpora, REC červená #ff4d3d; Familjen Grotesk + Inter
+   LAYOUT: pásy přes celou šířku, sticky navigace, tabulky a karty, roadmapa jako časová osa */
+:root{color-scheme:light dark;--bg:light-dark(#fbf9fc,#140a18);--ink:light-dark(#1d1222,#f2ecf5);--mute:light-dark(#5e5066,#b8a9c0);--line:light-dark(#e4dce9,#33223a);--card:light-dark(#ffffff,#1d1022);--plum:#24122b;--plum2:light-dark(#f1e9f5,#2a1631);--rec:#ff4d3d;--lav:light-dark(#7b4f96,#c9a6e0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Familjen Grotesk",Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0 0 .5em}
+h2{font-size:clamp(26px,3.4vw,38px)}h3{font-size:19px;line-height:1.25}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:17px;color:var(--mute);max-width:70ch;margin:0 0 1.4em}
+a{color:var(--lav)}.sample{font-size:13px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mute);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+.tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:99px;background:var(--plum2);color:var(--lav);white-space:nowrap}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:72px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:var(--plum);color:#f4ecf7}
+.hero .wrap{display:grid;gap:32px;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:center}
+.hero h1{font-size:clamp(38px,5.4vw,58px);margin-bottom:.3em}
+.hero p{color:#d6c6de;font-size:17px;max-width:52ch}
+.rec{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#ffd9d4;margin-bottom:18px}
+.rec i{width:11px;height:11px;border-radius:50%;background:var(--rec);animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+.kpis{display:flex;flex-wrap:wrap;gap:22px;margin-top:22px}
+.kpis b{display:block;font:700 26px "Familjen Grotesk",sans-serif;color:#fff}.kpis span{font-size:13px;color:#cbb7d6}
+.strip{width:100%;height:auto;display:block}
+@media(max-width:820px){.hero .wrap{grid-template-columns:1fr}}
+</style>
+<header class="band hero">
+ <div class="wrap">
+  <div>
+   <div class="rec"><i></i>Plán v2 · po rešerši 4 výzkumných agentů · 7. 12. 2026</div>
+   <h1>Hlasivka: tvůj hlas, změřený a vyladěný</h1>
+   <p>Jedna Windows aplikace, která místo Voicemeeteru, Voicemodu a Sonaru udělá studiový řetězec, efekty, soundboard a routing. Navíc tě otestuje, sama se nastaví, vysvětlí, co udělala, a pomůže ti reálně zpívat a mluvit líp.</p>
+   <div class="kpis">
+    <div><b>9</b><span>kroků kalibrace</span></div>
+    <div><b>22</b><span>cvičení v Coachi</span></div>
+    <div><b>2</b><span>audio cesty: odposlech a vysílání</span></div>
+    <div><b>0</b><span>cloud, účet, předplatné</span></div>
+   </div>
+  </div>
+  <svg class="strip" viewBox="0 0 640 300" role="img" aria-label="Syrová zašuměná vlna vstupuje do řetězce modulů a vystupuje jako čistá vlna">
+   <defs><linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#ff4d3d"/><stop offset="1" stop-color="#c9a6e0"/></linearGradient></defs>
+   <rect x="0" y="40" width="640" height="220" rx="18" fill="#2f1838"/>
+   <rect x="0" y="40" width="640" height="6" rx="3" fill="#3d2347"/>
+   <path id="raw" fill="none" stroke="#ff7a6d" stroke-width="2" opacity=".9" d=""/>
+   <path id="clean" fill="none" stroke="#e7d2f3" stroke-width="2.4" d=""/>
+   <g font-family="Inter,sans-serif" font-size="13" fill="#f4ecf7" text-anchor="middle">
+    <g id="mods"></g>
+   </g>
+   <text x="80" y="285" font-family="Inter,sans-serif" font-size="13" fill="#cbb7d6" text-anchor="middle">mikrofon</text>
+   <text x="560" y="285" font-family="Inter,sans-serif" font-size="13" fill="#cbb7d6" text-anchor="middle">Discord · sluchátka</text>
+  </svg>
+ </div>
+</header>
+
+<style>
+nav.scroll{position:relative;display:flex;gap:6px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);z-index:5}
+nav.scroll a{padding:8px 12px;border-radius:99px;text-decoration:none;color:var(--ink);font-size:14px;white-space:nowrap;min-height:40px;display:flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--plum2);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0}}
+</style>
+<nav class="scroll" aria-label="Sekce">
+ <a href="#rozhodnuti">Rozhodnutí</a><a href="#nahoru">Čím budeme lepší</a><a href="#architektura">Architektura</a><a href="#retezec">Řetězec</a><a href="#asistent">Asistent</a><a href="#funkce">Funkce</a><a href="#coach">Voice Coach</a><a href="#design">Design</a><a href="#roadmapa">Roadmapa</a><a href="#rizika">Rizika</a><a href="#otazky">Otázky</a><a href="#zdroje">Zdroje</a>
+</nav>
+
+<section class="band" id="rozhodnuti"><div class="wrap">
+ <h2>Co už je rozhodnuté</h2>
+ <p class="lead">Rešerše uzavřela otázky, kterými jsme v první verzi plánu jen odhadovali. Tady je, na čem stavíme a proč.</p>
+ <table class="stack"><thead><tr><th>Otázka</th><th>Rozhodnutí</th><th>Proč</th></tr></thead><tbody>
+  <tr><td>Virtuální mikrofon</td><td><b>VB-CABLE</b> přibalený v instalátoru</td><td>VB-Audio výslovně dovoluje přibalit standardní VB-CABLE do instalátoru, pokud je uvedený původ a odkaz na dar. Vlastní ovladač potřebuje EV certifikát (prakticky IČO) a podpis přes Partner Center, takže přijde až později.</td></tr>
+  <tr><td>Zpoždění</td><td><b>Dvě oddělené cesty</b></td><td>Odposlech ve sluchátkách běží na malém bufferu (ASIO nebo WASAPI exclusive) a s lehkým řetězcem. Vysílání do Discordu snese 20–40 ms a dostane plný řetězec s AI. Pod 10 ms je reálné jen s dobrým rozhraním, na Realteku často ne, a proto appka zpoždění změří a ukáže.</td></tr>
+  <tr><td>AI odšumění</td><td><b>DeepFilterNet</b>, záloha RNNoise</td><td>Licence MIT/Apache, nejlepší poměr kvality a CPU mezi otevřenými modely. Má ale kolem 40 ms algoritmického zpoždění, takže do odposlechu při zpěvu nepatří. Tam běží RNNoise nebo nic.</td></tr>
+  <tr><td>Engine a UI</td><td><b>JUCE 9 (Starter) + WebView2</b></td><td>Starter je zdarma do příjmu 20 000 $ ročně. Nabízí ASIO i WASAPI exclusive a UI je v HTML/CSS/JS, které znáš. Rust s Tauri je záloha, ale jeho audio knihovna cpal neumí WASAPI exclusive.</td></tr>
+  <tr><td>Pitch a autotune</td><td><b>signalsmith-stretch + vlastní PSOLA</b></td><td>MIT licence, posun ladění se zachováním formantů. Rubber Band je kvalitní, ale GPL nebo placený. Detekce tónu přes MPM/YIN (MIT).</td></tr>
+  <tr><td>AI převod hlasu</td><td><b>Volitelný doplněk, později</b></td><td>RVC má 90–170 ms a chce NVIDII. LLVC zvládne pod 20 ms na CPU, ale jen v 16 kHz a s nepotvrzenou licencí. Poběží jako samostatný proces, jen s hlasy se souhlasem a s viditelnou kontrolkou „AI hlas aktivní“.</td></tr>
+ </tbody></table>
+</div></section>
+
+<style>
+.gaps{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.gap h3{margin-bottom:.35em}.gap p{margin:.3em 0;color:var(--mute)}.gap .us{color:var(--ink)}
+.gap .us::before{content:"Hlasivka: ";font-weight:600;color:var(--rec)}
+.steal{columns:2 300px;column-gap:32px;padding-left:1.2em}.steal li{break-inside:avoid;margin-bottom:8px}
+</style>
+<section class="band" id="nahoru" style="background:var(--plum2)"><div class="wrap">
+ <h2>Kde jsou všichni slabí a kde vyhrajeme</h2>
+ <p class="lead">Rozbor deseti produktů (Voicemeeter, Voicemod, Sonar, NVIDIA Broadcast, Krisp, Wave Link 3, Nectar 5, AutoTune 2026, Blue VO!CE a novinky) ukázal mezery, které nikdo nezaplnil.</p>
+ <div class="gaps">
+  <div class="card gap"><h3>Kalibrace celého řetězce</h3><p>Wave Link nastaví jen gain. Vocal Assistant v Nectaru funguje jen offline v DAW.</p><p class="us">živý test s tebou, nastaví všech 9 bloků, ověří výsledek a upraví ho.</p></div>
+  <div class="card gap"><h3>Vysvětlení výsledku</h3><p>Nikdo neřekne lidsky, co a proč nastavil.</p><p class="us">„Šum máš na −52 dB, gate jsem dal na −44. Kolem 180 Hz duníš, ubral jsem 3 dB.“</p></div>
+  <div class="card gap"><h3>Trénink napojený na živý řetězec</h3><p>Aplikace na trénink hlasu jsou jen mobilní a analyzují syrový zvuk.</p><p class="us">Coach běží na desktopu, i během Discordu, a dlouhodobě sleduje tvoje trendy.</p></div>
+  <div class="card gap"><h3>Čeština</h3><p>Řečové modely a přízvukové funkce míří na angličtinu.</p><p class="us">české testovací věty, sykavky a ř, česká vata („ehm“, „jakoby“, „prostě“).</p></div>
+  <div class="card gap"><h3>Spolehlivost virtuálních zařízení</h3><p>Každý konkurent má stížnosti, že zařízení po aktualizaci zmizela.</p><p class="us">kontrola stavu při startu a tlačítko „Opravit zvuk“.</p></div>
+  <div class="card gap"><h3>AI bez RTX</h3><p>NVIDIA chce RTX, Krisp je náročný na CPU.</p><p class="us">model na CPU s posuvníkem kvalita/zpoždění a automatický úsporný režim.</p></div>
+ </div>
+ <h3 style="margin-top:32px">Co si od nich vezmeme</h3>
+ <ol class="steal">
+  <li><b>Asistent napřed, detail potom</b> (Nectar): 2–3 makro knoby, celý řetězec v detailním zobrazení.</li>
+  <li><b>Průvodce gainem + Gain Lock + Clipguard</b> (Wave Link).</li>
+  <li><b>Jeden posuvník „Čistota“</b> na AI odšum (Voice Focus, NVIDIA).</li>
+  <li><b>Čitelné pořadí bloků</b> jako karty s bypassem (Blue VO!CE).</li>
+  <li><b>A/B a měřáky „co to udělalo“</b>: redukce zisku, LED gate, LUFS.</li>
+  <li><b>Galerie presetů</b>, které jde naživo poslechnout jedním klikem (Sonar, Voicemod).</li>
+  <li><b>Ladění podle referenčního hlasu</b> s posuvníkem Shape (Audiolens).</li>
+  <li><b>Maticový routing s pojmenovanými mixy</b> (Wave Link).</li>
+  <li><b>Instant Replay</b> 30 s, uložení zkratkou (Voicemod).</li>
+  <li><b>Auto-Level před kompresorem</b>, aby se nezesilovaly nádechy (Nectar).</li>
+  <li><b>Záložní zařízení</b> při odpojení sluchátek (Sonar).</li>
+  <li><b>Kontrola Windows „Audio enhancements“</b> a jednotných 48 kHz, nejčastější příčiny praskání.</li>
+  <li><b>Lokální WebSocket API</b> pro Stream Deck, OBS a skripty.</li>
+  <li><b>Odznak „jen lokálně“</b>: žádný cloud, žádný účet.</li>
+ </ol>
+</div></section>
+
+<style>
+.arch{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr);align-items:stretch}
+.node{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card)}
+.node b{display:block;font-family:"Familjen Grotesk",sans-serif;font-size:17px}.node small{color:var(--mute);font-size:13px;display:block}
+.paths{display:grid;gap:12px}.path{border-radius:12px;padding:14px;background:var(--plum2)}
+.path.mon{border:1px solid var(--rec)}.path b{font-family:"Familjen Grotesk",sans-serif}
+.chain{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chain span{font-size:13px;padding:3px 9px;border-radius:6px;background:var(--card);border:1px solid var(--line)}
+.outs{display:grid;gap:12px}
+@media(max-width:820px){.arch{grid-template-columns:1fr}}
+</style>
+<section class="band" id="architektura"><div class="wrap">
+ <h2>Architektura: jeden proces, dvě cesty</h2>
+ <p class="lead">Audio jádro v C++ (JUCE) běží v reálném čase. UI je webová stránka ve WebView2 ve stejném procesu. Parametry jdou přes atomické proměnné, měřáky do UI 30–60× za sekundu. Audio vlákno nikdy nečeká a nealokuje.</p>
+ <div class="arch">
+  <div class="node"><b>Vstup</b><small>Mikrofon přes ASIO nebo WASAPI exclusive, 48 kHz.</small><small style="margin-top:8px">Soundboard: předdekódované zvuky v RAM.</small></div>
+  <div class="paths">
+   <div class="path mon"><b>Cesta 1: odposlech</b> <span class="tag">cíl pod 10 ms</span>
+    <div class="chain"><span>gate</span><span>HPF</span><span>EQ</span><span>komp</span><span>autotune (PSOLA)</span><span>reverb</span><span>limiter</span></div></div>
+   <div class="path"><b>Cesta 2: vysílání</b> <span class="tag">20–40 ms je OK</span>
+    <div class="chain"><span>DeepFilterNet</span><span>dereverb</span><span>de-plosive</span><span>auto-EQ</span><span>de-esser</span><span>Auto-Level</span><span>komp</span><span>saturace</span><span>efekty</span><span>soundboard</span><span>limiter −1 dBTP</span></div></div>
+   <div class="path"><b>Analýza</b> (samostatné vlákno)<div class="chain"><span>F0 / MPM</span><span>RMS a LUFS</span><span>spektrum</span><span>Whisper CZ (offline)</span></div></div>
+  </div>
+  <div class="outs">
+   <div class="node"><b>Sluchátka</b><small>Odposlech, vlastní hlasitost.</small></div>
+   <div class="node"><b>CABLE Input</b><small>V Discordu nebo OBS vybereš „CABLE Output“.</small></div>
+   <div class="node"><b>Coach a nahrávky</b><small>Lokální databáze trendů.</small></div>
+  </div>
+ </div>
+ <p class="sample" style="margin-top:14px">Pozn.: když odposlech a mikrofon běží na různých zařízeních (dvě různé hodiny), je nutná kompenzace driftu, jinak to bude vypadávat.</p>
+</div></section>
+
+<section class="band" id="retezec" style="background:var(--plum2)"><div class="wrap">
+ <h2>Studio řetězec: blok po bloku</h2>
+ <p class="lead">Každý blok má bypass, sólo, jeden hlavní knoflík a „pro“ parametry. Kalibrace nastaví výchozí hodnoty a ty je můžeš kdykoli přepsat.</p>
+ <table class="stack"><thead><tr><th>Blok</th><th>Technologie</th><th>Licence</th><th>Co nastaví kalibrace</th></tr></thead><tbody>
+  <tr><td>Gain a Auto Gain</td><td>vlastní</td><td>–</td><td>Špičky řeči kolem −12 dBFS, varování na clipping</td></tr>
+  <tr><td>Noise gate / expander</td><td>vlastní</td><td>–</td><td>Práh = šum + 6–10 dB</td></tr>
+  <tr><td>AI odšumění</td><td>DeepFilterNet (Rust libDF / ONNX), záloha RNNoise</td><td>MIT/Apache, BSD</td><td>Síla podle odstupu signálu od šumu</td></tr>
+  <tr><td>Dereverb</td><td>vlastní spektrální potlačení řízené RT60</td><td>–</td><td>Časová konstanta podle změřené ozvěny, síla 0–60 %</td></tr>
+  <tr><td>De-plosive + HPF</td><td>detektor nízkých výbuchů, dynamický high-pass</td><td>–</td><td>Práh z testu „pa ta ka“, roh HPF 80–120 Hz</td></tr>
+  <tr><td>Auto-EQ</td><td>tvoje dlouhodobé spektrum vs. cílová křivka, ±6 dB</td><td>–</td><td>Pásma EQ, řez bahna 200–400 Hz, posuvníky Shape a Intensity</td></tr>
+  <tr><td>De-esser</td><td>split-band dynamický EQ</td><td>–</td><td>Střed tvých sykavek (muži obvykle 3–6 kHz), práh</td></tr>
+  <tr><td>Auto-Level + kompresor</td><td>pomalý leveler, feed-forward komp se soft knee</td><td>–</td><td>Práh u mediánu, poměr 2–4:1 podle dynamiky, make-up na cílové LUFS</td></tr>
+  <tr><td>Saturace / exciter</td><td>tanh s oversamplingem</td><td>–</td><td>Míra podle profilu (Mluvení méně, Stream víc)</td></tr>
+  <tr><td>Limiter</td><td>look-ahead peak limiter</td><td>–</td><td>Strop −1 dBTP</td></tr>
+  <tr><td>Měření hlasitosti</td><td>libebur128 / ebur128</td><td>MIT</td><td>Cíl −16 LUFS (mluvení, stream)</td></tr>
+ </tbody></table>
+</div></section>
+
+<style>
+.stepper{display:grid;gap:18px;grid-template-columns:minmax(0,300px) minmax(0,1fr)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.steps button{width:100%;min-height:44px;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 14px;font:500 15px Inter,sans-serif;cursor:pointer;display:flex;gap:10px;align-items:center}
+.steps button span{font-size:13px;color:var(--mute);width:1.5em}
+.steps button[aria-selected=true]{background:var(--plum);color:#fff;border-color:var(--plum)}.steps button[aria-selected=true] span{color:#ffb3aa}
+.steps button:focus-visible{outline:2px solid var(--rec);outline-offset:2px}
+.detail dl{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px 14px;margin:0}.detail dt{color:var(--mute);font-size:14px}.detail dd{margin:0}
+.explain{margin-top:18px;border-radius:14px;padding:18px;background:var(--plum);color:#f4ecf7}
+.explain p{margin:.35em 0}.explain .sample{color:#cbb7d6}
+@media(max-width:760px){.stepper{grid-template-columns:1fr}.detail dl{grid-template-columns:1fr}}
+</style>
+<section class="band" id="asistent"><div class="wrap">
+ <h2>Asistent: kalibrace, která s tebou mluví</h2>
+ <p class="lead">Asi 3 minuty. Měří jen ze syrového vstupu, nikdy z už upraveného zvuku. Každý parametr má mez minimum a maximum a každý krok jde zopakovat samostatně. Na konci proběhne ověřovací průchod a profil se uloží s otiskem mikrofonu a místnosti.</p>
+ <div class="stepper">
+  <ul class="steps" role="tablist" id="steps"></ul>
+  <div class="card detail" id="detail" role="tabpanel" aria-live="polite"></div>
+ </div>
+ <div class="explain">
+  <p class="sample">Ukázka, jak bude vypadat výsledek (vymyšlená čísla):</p>
+  <p><b>Hotovo. Takhle jsem tě nastavil:</b></p>
+  <p>Šum v místnosti −52 dB, hlavně ventilátor. Gate je na −44 dB a odšumění na 40 %.</p>
+  <p>Ozvěna 0,45 s, to je běžný pokoj. Dereverb jsem dal na 25 % a reverb v efektech omezil, aby se ozvěny nesčítaly.</p>
+  <p>Kolem 180 Hz duníš, ubral jsem 3 dB. Sykavky máš na 5,2 kHz, tam stáhne de-esser. Výsledek je −16 LUFS, špička −1 dB.</p>
+ </div>
+ <h3 style="margin-top:28px">Co asistent umí navíc</h3>
+ <div class="grid">
+  <div class="card"><b>Shape a Intensity</b><p class="sample" style="font-size:15px">Dva makro knoby jako v Nectaru: jak moc se přiblížit cílové křivce a jak silně komprimovat.</p></div>
+  <div class="card"><b>Referenční hlas</b><p class="sample" style="font-size:15px">Nahraješ klip hlasu, jehož barva se ti líbí. Z něj vznikne cílová křivka EQ, kterou můžeš uložit.</p></div>
+  <div class="card"><b>Hlídání posunu</b><p class="sample" style="font-size:15px">Když se změní šum nebo vzdálenost od mikrofonu, appka navrhne rychlou rekalibraci. Sama nic nepřepíše.</p></div>
+  <div class="card"><b>Hlasový profil</b><p class="sample" style="font-size:15px">Profil patří tvému hlasu, ne mikrofonu. Při výměně mikrofonu stačí přeměřit jeho rozdíl.</p></div>
+ </div>
+</div></section>
+
+<style>
+.feat h3{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.feat ul{margin:.4em 0 0;padding-left:1.1em;color:var(--mute)}.feat li{margin-bottom:5px}.feat li b{color:var(--ink);font-weight:600}
+</style>
+<section class="band" id="funkce" style="background:var(--plum2)"><div class="wrap">
+ <h2>Profily, efekty, soundboard, routing</h2>
+ <div class="grid feat">
+  <div class="card"><h3>Profily a presety <span class="tag">F2</span></h3><ul>
+   <li><b>Zpěv, Mluvení, Stream</b> a libovolné vlastní</li><li>Galerie karet, každou jde naživo poslechnout</li><li>Přepínání zkratkou s 50ms prolnutím, bez lusknutí</li><li>Export a import jako JSON</li><li>A/B: originál vs. zpracovaný hlas</li></ul></div>
+  <div class="card"><h3>Efekty <span class="tag">F3</span></h3><ul>
+   <li><b>Autotune</b>: detekce tóniny, rychlost 0–100 ms (0 = T-Pain), hystereze, zachované vibrato</li><li><b>Harmonizér</b>: 1–3 hlasy podle stupnice</li><li><b>Pitch a formant</b> zvlášť (hlubší, vyšší, jiný charakter)</li><li><b>Prostor</b>: Dattorro plate, FDN sál, delay, chorus</li><li><b>Hlasové FX</b>: robot, rádio, telefon, megafon, šepot, démon, bitcrusher</li><li>Řetězení efektů a ukládání jako preset</li></ul></div>
+  <div class="card"><h3>Soundboard <span class="tag">F3</span></h3><ul>
+   <li>Mřížka zvuků, hotkeys, MIDI</li><li>U každého zvuku volíš cíl: stream, chat, sluchátka</li><li>Ořez, hlasitost, smyčka, ducking hlasu</li><li><b>Instant Replay</b>: posledních 30 s uložíš zkratkou</li><li>Import přetažením, profil zvuků pro každou hru</li></ul></div>
+  <div class="card"><h3>Routing <span class="tag">F4</span></h3><ul>
+   <li><b>Matice</b>: vstupy × mixy Osobní, Chat, Stream</li><li><b>Setup podle záměru</b>: „chci streamovat s hrou a hudbou, ale ne do chatu“ a matice se nastaví sama</li><li>Výstup jednotlivých aplikací do vybraného zařízení (nedokumentované API, přepínatelné)</li><li>Záložní zařízení, kontrola 48 kHz a enhancements</li><li><b>Opravit zvuk</b> jedním tlačítkem</li></ul></div>
+  <div class="card"><h3>Systém <span class="tag">F4</span></h3><ul>
+   <li>Ikona v tray, spuštění s Windows minimalizovaně</li><li>Push-to-talk přes low-level hook (ve hrách s anti-cheatem může být omezený)</li><li>Zobrazení latence a CPU, úsporný režim při přetížení</li><li>WebSocket API pro Stream Deck a OBS</li><li>Varování „virtuální mic je potichu, Hlasivka neběží“</li></ul></div>
+  <div class="card"><h3>Později <span class="tag">po v1.0</span></h3><ul>
+   <li>Vlastní ovladač „Hlasivka Mic“ (SysVAD fork, EV certifikát)</li><li>AI převod hlasu jako doplněk (LLVC nebo RVC)</li><li>Neurální dereverb (DPDFNet, až bude jasná licence)</li><li>Režim „jen já“: potlačení ostatních hlasů v místnosti</li></ul></div>
+ </div>
+</div></section>
+
+<style>
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.filters button{min-height:44px;padding:0 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--plum);color:#fff;border-color:var(--plum)}
+.filters button:focus-visible{outline:2px solid var(--rec);outline-offset:2px}
+.ex{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.ex .card{padding:16px}.ex b{font-family:"Familjen Grotesk",sans-serif;font-size:17px}.ex p{margin:.3em 0;font-size:14px;color:var(--mute)}
+.ex .m{color:var(--ink)}
+.norms td:nth-child(2){white-space:nowrap}
+.safe{border-left:0;background:var(--plum);color:#f4ecf7;border-radius:14px;padding:18px 20px;margin-top:18px}
+.safe ul{margin:.4em 0 0;padding-left:1.1em}
+</style>
+<section class="band" id="coach"><div class="wrap">
+ <h2>Voice Coach: reálné zlepšování</h2>
+ <p class="lead">Žádné body, maskoti ani řetězy dní, které vyvolávají pocit viny. Ukazuje syrová čísla, osobní rekordy, trendy s pásmem běžného kolísání a mapu 8 dovedností (Základ, Pracovní, Výkon). Úroveň se odemkne, když trefíš kritérium ve 3 z posledních 5 pokusů. Cíl je týdenní rytmus, ne denní řetěz, protože i odpočinek je pro hlas správně.</p>
+ <div class="filters" role="group" aria-label="Filtr cvičení">
+  <button aria-pressed="true" data-f="all">Vše (22)</button><button aria-pressed="false" data-f="S">Zpěv (13)</button><button aria-pressed="false" data-f="T">Mluvení (9)</button>
+ </div>
+ <div class="ex" id="ex"></div>
+
+ <h3 style="margin-top:30px">Co měříme a s čím porovnáváme</h3>
+ <table class="stack norms"><thead><tr><th>Metrika</th><th>Orientační hodnota</th><th>Jak ji použijeme</th></tr></thead><tbody>
+  <tr><td>Přesnost tónu</td><td>≤ 50 centů</td><td>Hranice „čisté“ ve výzkumu. Stupně: skvělé ≤ 20 c, dobré ≤ 35 c, OK ≤ 50 c. Hodnotí se ustálená část tónu a pro R&B je tu posuvník tolerance stylu.</td></tr>
+  <tr><td>Vibrato</td><td>4,5–7 Hz</td><td>Popisujeme rychlost, rozsah, nástup a pravidelnost. Cílem je kontrola (umět ho přidat i ubrat), ne operní ideál.</td></tr>
+  <tr><td>Tempo řeči</td><td>130–160 slov/min</td><td>Běžná konverzace. Prezentace 120–150, podcast 140–170.</td></tr>
+  <tr><td>Výdrž tónu (MPT)</td><td>osobní rekord</td><td>Normy se mezi zdroji liší (15–35 s), proto sledujeme tvůj trend, nejlepší ze 3 pokusů.</td></tr>
+  <tr><td>Výška hlasu v řeči</td><td>muži průměr ~115 Hz</td><td>Jen tvoje výchozí hodnota. Monotónnost měříme jako rozptyl v půltónech vůči tvému „živému“ pásmu.</td></tr>
+  <tr><td>Čistota hlasu (HNR)</td><td>≥ 20 dB</td><td>Jen trend v rámci tvého hlasu. Jitter a shimmer nejsou mezi programy standardizované, takže nikdy nejde o diagnózu.</td></tr>
+ </tbody></table>
+
+ <div class="safe">
+  <b>Bezpečnost hlasu (zabudované)</b>
+  <ul>
+   <li>Před sezením otázka „Hlas dnes: svěží / OK / unavený / bolí“. Při „bolí“ jen jemná cvičení, žádné testy rozsahu.</li>
+   <li>Test rozsahu se odemkne až po rozezpívání (lip trill, brčko).</li>
+   <li>Pauza každých 15–20 min, výchozí strop 45 min. Jsou to naše konzervativní hodnoty, ne čísla z výzkumu, a dají se změnit.</li>
+   <li>Měkká varování: dnes výrazně užší rozsah, víc prasklin, horší HNR než obvykle → ukončit náročná cvičení.</li>
+   <li>Chrapot déle než 2 týdny nebo bolest → doporučení foniatra. Appka je vzdělávací nástroj, ne zdravotnický prostředek.</li>
+  </ul>
+ </div>
+
+ <h3 style="margin-top:28px">Funkce, které jinde nenajdeš</h3>
+ <div class="grid">
+  <div class="card"><b>Trénink na vlastní písničce</b><p class="sample" style="font-size:15px">Nahraješ refrén své písničky. Appka ukáže teplotní mapu frází v centech a porovná pokusy. Cíl může znít třeba „refrén do 25 centů u 90 % tónů“.</p></div>
+  <div class="card"><b>Před a po</b><p class="sample" style="font-size:15px">Automaticky uložená výchozí nahrávka stejné fráze. Za 4 týdny si ji pustíš vedle nové a uslyšíš rozdíl.</p></div>
+  <div class="card"><b>Živé nápovědy</b><p class="sample" style="font-size:15px">Během Discordu nenápadný indikátor: „mluvíš rychle“, „jsi potichu“, „moc blízko k mikrofonu“. Dá se vypnout.</p></div>
+  <div class="card"><b>Česká vata</b><p class="sample" style="font-size:15px">Lokální Whisper a detektor zvuků váhání. Seznam slov si upravíš sám.</p></div>
+ </div>
+</div></section>
+
+<style>
+.screens{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.screen{border-radius:14px;padding:18px;background:var(--plum);color:#f4ecf7;min-height:150px}
+.screen b{font-family:"Familjen Grotesk",sans-serif;font-size:19px;display:block;margin-bottom:6px}.screen p{margin:0;color:#d6c6de;font-size:14px}
+.screen svg{display:block;width:100%;height:46px;margin-top:12px}
+</style>
+<section class="band" id="design" style="background:var(--plum2)"><div class="wrap">
+ <h2>Design: studio, ne herní RGB</h2>
+ <p class="lead">Tmavý studiový vzhled, jedna barva signálu a REC červená jen pro aktivní stavy. Vlastní grafický podpis je živý spektrogram, „otisk hlasu“, který se mění podle profilu. Žádné dekorativní pruhy ani kruhy. Ovládací prvky mají aspoň 44 px, viditelný focus a jdou ovládat klávesnicí.</p>
+ <div class="screens">
+  <div class="screen"><b>Studio</b><p>Řetězec jako karty zleva doprava, měřáky, A/B, latence.</p><svg viewBox="0 0 200 46" aria-hidden="true"><g fill="#c9a6e0"><rect x="0" y="18" width="34" height="22" rx="4"/><rect x="40" y="10" width="34" height="30" rx="4"/><rect x="80" y="14" width="34" height="26" rx="4"/><rect x="120" y="6" width="34" height="34" rx="4"/></g><rect x="160" y="2" width="34" height="38" rx="4" fill="#ff4d3d"/></svg></div>
+  <div class="screen"><b>Coach</b><p>Pitch trace přes noty, centy, osobní rekordy, mapa dovedností.</p><svg viewBox="0 0 200 46" aria-hidden="true"><path d="M0 30 C20 30 25 14 45 14 S70 26 90 22 120 8 140 10 175 24 200 20" fill="none" stroke="#ff4d3d" stroke-width="2.5"/><path d="M0 24h200M0 12h200M0 36h200" stroke="#5b3d66" stroke-width="1"/></svg></div>
+  <div class="screen"><b>Soundboard</b><p>Mřížka padů, zkratky, cíle, Instant Replay.</p><svg viewBox="0 0 200 46" aria-hidden="true"><g fill="#c9a6e0"><rect x="0" y="0" width="44" height="20" rx="4"/><rect x="50" y="0" width="44" height="20" rx="4"/><rect x="100" y="0" width="44" height="20" rx="4"/><rect x="0" y="26" width="44" height="20" rx="4"/><rect x="100" y="26" width="44" height="20" rx="4"/><rect x="150" y="26" width="44" height="20" rx="4"/></g><rect x="150" y="0" width="44" height="20" rx="4" fill="#ff4d3d"/><rect x="50" y="26" width="44" height="20" rx="4" fill="#ff4d3d" opacity=".55"/></svg></div>
+  <div class="screen"><b>Mini režim</b><p>Malé okno v rohu: profil, mute, úroveň, zkratka na kalibraci.</p><svg viewBox="0 0 200 46" aria-hidden="true"><rect x="0" y="8" width="200" height="30" rx="8" fill="#3d2347"/><rect x="10" y="18" width="110" height="10" rx="5" fill="#c9a6e0"/><rect x="130" y="16" width="14" height="14" rx="7" fill="#ff4d3d"/></svg></div>
+ </div>
+</div></section>
+
+<style>
+.road{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.road li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.road .v{font:700 22px "Familjen Grotesk",sans-serif;color:var(--lav)}.road .v small{display:block;font:400 13px Inter,sans-serif;color:var(--mute)}
+.road h3{margin:0 0 .3em}.road p{margin:.2em 0;color:var(--mute)}.road .done{color:var(--ink)}.road .done::before{content:"Hotovo, když: ";font-weight:600}
+@media(max-width:600px){.road li{grid-template-columns:1fr;gap:4px}}
+</style>
+<section class="band" id="roadmapa"><div class="wrap">
+ <h2>Roadmapa</h2>
+ <p class="lead">Každá fáze končí něčím, co si pustíš a uslyšíš. Kód píšu já, ty to sestavíš ve Visual Studiu podle návodu. Každou fázi stavím s testy a code review mezi úkoly.</p>
+ <ol class="road" id="road"></ol>
+</div></section>
+
+<section class="band" id="rizika" style="background:var(--plum2)"><div class="wrap">
+ <h2>Rizika a jak je zkrotíme</h2>
+ <table class="stack"><thead><tr><th>Riziko</th><th>Dopad</th><th>Opatření</th></tr></thead><tbody>
+  <tr><td>Odposlech pod 10 ms na tvém hardwaru nepůjde</td><td>Zpožděný odposlech ruší při zpěvu</td><td>Hned ve F0 změříme reálnou latenci. Když to nepůjde, rada na hardwarový direct monitoring nebo levné USB rozhraní s ASIO.</td></tr>
+  <tr><td>DeepFilterNet přidá kolem 40 ms</td><td>Do odposlechu se nehodí</td><td>Běží jen na cestě vysílání. V odposlechu RNNoise nebo bez AI.</td></tr>
+  <tr><td>VB-CABLE: pevný název, jen jeden pár</td><td>Mikrofon se jmenuje „CABLE Output“</td><td>Detekce existující instalace, jasný návod v setupu. Vlastní ovladač až po v1.0.</td></tr>
+  <tr><td>Nedokumentované API pro routing aplikací</td><td>Může se rozbít po aktualizaci Windows</td><td>Přepínač funkce, testované buildy Windows, záloha přes Nastavení Windows.</td></tr>
+  <tr><td>Anti-cheat ve hrách</td><td>PTT hook a zkratky nemusí fungovat</td><td>RegisterHotKey jako základ, upozornění v UI.</td></tr>
+  <tr><td>WebView2 v JUCE má známé chyby</td><td>Např. reload UI po minimalizaci</td><td>UI drží stav v C++ a stránka je jen pohled, takže reload nic neztratí.</td></tr>
+  <tr><td>Licence menších modelů nejsou potvrzené</td><td>Nejde je použít</td><td>Před použitím zkontrolovat LICENSE: nnnoiseless, SwiftF0, LLVC, DPDFNet, GTCRN.</td></tr>
+  <tr><td>Rozsah projektu</td><td>Nedokončení</td><td>Každá fáze je samostatně použitelná. Po F2 už máš lepší mikrofon na Discord.</td></tr>
+ </tbody></table>
+</div></section>
+
+<style>
+.ask{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.ask .card b{display:block;font-family:"Familjen Grotesk",sans-serif;font-size:18px;margin-bottom:4px}.ask p{margin:0;color:var(--mute);font-size:15px}
+.src{columns:2 320px;column-gap:32px;padding-left:1.1em;font-size:14px}.src li{break-inside:avoid;margin-bottom:6px}
+footer{padding:24px max(5vw,16px);font-size:13px;color:var(--mute);border-top:1px solid var(--line)}
+</style>
+<section class="band" id="otazky"><div class="wrap">
+ <h2>Než začneme F0, potřebuju od tebe</h2>
+ <div class="ask">
+  <div class="card"><b>Mikrofon</b><p>Model a připojení (USB, nebo XLR přes zvukovku)? Rozhoduje to, jestli máme ASIO a pod 10 ms.</p></div>
+  <div class="card"><b>Sluchátka</b><p>Sluchátka, nebo repráky? S repráky nejde odposlech při zpěvu.</p></div>
+  <div class="card"><b>Kde hlavně</b><p>Discord, OBS, hry s anti-cheatem, nahrávání písniček?</p></div>
+  <div class="card"><b>Grafika a CPU</b><p>Jaký procesor a GPU? Podle toho nastavíme výchozí úroveň AI.</p></div>
+ </div>
+</div></section>
+
+<section class="band" id="zdroje" style="background:var(--plum2)"><div class="wrap">
+ <h2>Hlavní zdroje</h2>
+ <ul class="src">
+  <li><a href="https://vb-audio.com/Services/licensing.htm">VB-Audio: licencování a přibalení VB-CABLE</a></li>
+  <li><a href="https://juce.com/legal/juce-8-licence/">JUCE licence (Starter do 20 000 $)</a></li>
+  <li><a href="https://forum.juce.com/t/juce-9-no-pricing-or-eula-changes/69000">JUCE 9: beze změny cen a EULA</a></li>
+  <li><a href="https://docs.juce.com/master/classWebBrowserComponent.html">JUCE WebBrowserComponent (WebView2)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs">Microsoft: podepisování ovladačů (EV certifikát)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample">SysVAD: ukázkový virtuální audio ovladač</a></li>
+  <li><a href="https://github.com/rikorose/deepfilternet">DeepFilterNet</a> · <a href="https://arxiv.org/pdf/2305.08227">paper (latence 40 ms)</a></li>
+  <li><a href="https://github.com/xiph/rnnoise">RNNoise</a></li>
+  <li><a href="https://github.com/sevagh/pitch-detection">pitch-detection (YIN, MPM)</a></li>
+  <li><a href="https://github.com/jiixyj/libebur128">libebur128</a></li>
+  <li><a href="https://github.com/mmorise/World">WORLD vocoder</a></li>
+  <li><a href="https://www.izotope.com/en/learn/izotope-and-assistive-audio-technology">iZotope: jak funguje asistované mixování</a></li>
+  <li><a href="https://www.elgato.com/ca/en/explorer/products/wave/wave-link-30-redefining-creator-audio-control/">Elgato Wave Link 3.0</a></li>
+  <li><a href="https://support.steelseries.com/hc/en-us/articles/16955010049933-Why-do-I-have-so-many-Virtual-devices-in-Windows">SteelSeries Sonar: virtuální zařízení</a></li>
+  <li><a href="https://www.nvidia.com/en-gb/geforce/broadcasting/broadcast-app/faq">NVIDIA Broadcast FAQ</a></li>
+  <li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3799299">Pfordresher et al.: hranice 50 centů</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/training/modules/develop-confident-presenters-speaker-progress/navigate-speaker-progress-dynamic-presentations">Microsoft Speaker Coach: tempo 100–165 wpm</a></li>
+  <li><a href="https://www.hopkinsmedicine.org/-/media/entaa-care/documents/vocal-hygiene/vocal-hygiene-for-singers.pdf">Johns Hopkins: hlasová hygiena zpěváků</a></li>
+  <li><a href="https://arxiv.org/pdf/2311.00873">LLVC: převod hlasu pod 20 ms na CPU</a></li>
+  <li><a href="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI">RVC</a></li>
+ </ul>
+ <p class="sample">Hodnoty označené jako naše výchozí (limity sezení, prahy kalibrace) jsou inženýrský odhad, ne čísla z výzkumu. Část stížností na konkurenci pochází z prodejních webů konkurentů.</p>
+</div></section>
+<footer>Hlasivka · pracovní název · osobní projekt Filipa · plán v2</footer>
+
+<script>
+{
+const steps=[
+ ["Hladina","3 s mluvíš normálně","Špičky a krátkodobé LUFS, clipping","Vstupní gain, aby řeč sahala na −12 dBFS. Varování na clipping a rada se vzdáleností od mikrofonu."],
+ ["Ticho","5 s ticha","Šum po pásmech, 10. percentil RMS","Práh gate (šum + 6–10 dB), síla AI odšumění, práh detekce řeči."],
+ ["Tlesknutí","3–5 tlesknutí","Útlum podle Schroedera, RT60 (T20/T30) po oktávách","Síla dereverbu a jeho časová konstanta, strop pro reverb efekt. Nad 0,6 s doporučí silnější dereverb nebo deku."],
+ ["Čtení","~20 s české věty (a anglické)","Dlouhodobé spektrum jen z aktivní řeči vs. cílová křivka","Pásma auto-EQ (±6 dB), roh high-passu, řez bahna 200–400 Hz."],
+ ["Sykavky","věta plná s, š, c, č","Těžiště a špička silných vysokých rámců (3–10 kHz)","Střed, šířka a práh de-esseru."],
+ ["Plozivy","„pa ta ka“ 5×","Špička pod 150 Hz vs. průměr znělých částí","Práh de-plosive a roh HPF."],
+ ["Dynamika","z kroku Čtení","Crest faktor, rozsah 10.–90. percentilu hlasitosti","Práh, poměr, attack a release kompresoru, make-up na cílové LUFS, limiter −1 dBTP."],
+ ["Rozsah","sirény z hloubky do výšky, 10 s (jen Zpěv)","5. a 95. percentil spolehlivého F0","Rozsah ladičky, meze autotunu a trackeru (proti oktávovým chybám), výchozí formant."],
+ ["Ověření","10 s tvé řeči přes celý řetězec","Znovu změří hlasitost, zbytkový šum a sykavky","Když je něco mimo cíl, jedna omezená korekce. Pak uložení profilu s otiskem mikrofonu a místnosti."]
+];
+const ul=document.getElementById('steps'),det=document.getElementById('detail');
+ul.innerHTML=steps.map((s,i)=>`<li><button role="tab" id="st${i}" aria-selected="${i===0}" data-i="${i}"><span>${i+1}</span>${s[0]}</button></li>`).join('');
+const show=i=>{const s=steps[i];ul.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.i==i));det.innerHTML=`<h3>${i+1}. ${s[0]}</h3><dl><dt>Co děláš</dt><dd>${s[1]}</dd><dt>Co měří</dt><dd>${s[2]}</dd><dt>Co nastaví</dt><dd>${s[3]}</dd></dl>`};
+ul.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+ul.addEventListener('keydown',e=>{const b=e.target.closest('button');if(!b)return;let i=+b.dataset.i;if(e.key==='ArrowDown'||e.key==='ArrowRight')i=(i+1)%steps.length;else if(e.key==='ArrowUp'||e.key==='ArrowLeft')i=(i+steps.length-1)%steps.length;else return;e.preventDefault();show(i);document.getElementById('st'+i).focus()});
+show(0);
+
+const ex=[
+ ["S","Rozezpívání (SOVT)","Bezpečný start, odemyká test rozsahu","Plynulost glissanda, žádné zlomy"],
+ ["S","Hledač rozsahu","Nejnižší a nejvyšší pohodlný tón","F0 min/max se stabilním HNR, počet prasklin"],
+ ["S","Trefa tónu","Přesnost a preciznost","Průměr a rozptyl centů na tón"],
+ ["S","Intervaly","Relativní sluch","Chyba intervalu v centech"],
+ ["S","Stupnice a arpeggia","Přesnost v pohybu","% tónů v toleranci, timing"],
+ ["S","Držený tón","Stabilita, dynamika","Rozptyl centů, drift, stabilita hlasitosti"],
+ ["S","Výdrž (MPT)","Dechová opora","Sekundy znělého „á“ vs. osobní rekord"],
+ ["S","Staccato","Přesný nástup","Čas do stabilního tónu, přesnost prvních 100 ms"],
+ ["S","Nástup tónu","Dyšný, vyvážený a tvrdý nástup","Čas do periodicity, HNR při nástupu"],
+ ["S","Rezonance samohlásek","Vyrovnaný tón přes i-e-a-o-u","Těžiště spektra, poměr 2–4 kHz"],
+ ["S","Přechod registrů","Hladký přechod do mixu","Praskliny, změna sklonu spektra"],
+ ["S","Vibrato pod kontrolou","Umět ho přidat i ubrat","Rychlost Hz, rozsah, pravidelnost"],
+ ["S","Trénink na písničce","Tvoje vlastní skladba","Fráze vs. melodie, mapa centů, porovnání pokusů"],
+ ["T","Výchozí výška řeči","Znát svůj střed","Medián F0, rozsah v půltónech"],
+ ["T","Tempo","Pohodlná rychlost","Slova/min (Whisper), rychlost artikulace"],
+ ["T","Pauzy","Pauzy se záměrem","Pauzy nad 250 ms na hranicích frází"],
+ ["T","Lov vaty","Méně „ehm“ a „jakoby“","Vata za minutu podle typu"],
+ ["T","Živá intonace","Proti monotónnosti","Rozptyl F0 v půltónech"],
+ ["T","Konce vět","Oznamovací věty bez stoupání na konci","Sklon F0 na konci oznamovacích vět"],
+ ["T","Hlasitost a projekce","Stálost bez tlačení","Průměr a rozptyl dBFS, propady na koncích"],
+ ["T","Vocal fry","Uvědomit si chraptění","% skřípavých úseků"],
+ ["T","Artikulace","Čisté souhlásky (české jazykolamy)","Shoda přepisu s textem, rychlost"]
+];
+const exEl=document.getElementById('ex');
+const renderEx=f=>{exEl.innerHTML=ex.filter(e=>f==='all'||e[0]===f).map(e=>`<div class="card"><span class="tag">${e[0]==='S'?'Zpěv':'Mluvení'}</span><p style="margin-top:8px"><b>${e[1]}</b></p><p class="m">${e[2]}</p><p>Měří: ${e[3]}</p></div>`).join('')};
+document.querySelector('.filters').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('.filters button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderEx(b.dataset.f)});
+renderEx('all');
+
+const road=[
+ ["F0","v0.1","Zvuk teče","JUCE projekt, mikrofon → sluchátka a CABLE Input, měřáky, měření reálné latence, politika 48 kHz.","slyšíš se, Discord bere „CABLE Output“ a víš, jakou máš latenci."],
+ ["F1","v0.2","Studio řetězec","Všech 11 bloků ručně, bypass a sólo, A/B, měřáky redukce zisku, LED gate, LUFS. Rozdělení na cestu odposlechu a vysílání.","ručně nastavený hlas zní na Discordu líp než syrový."],
+ ["F2","v0.3","Asistent a profily","Kalibrace v 9 krocích, vysvětlení v lidské řeči, Shape a Intensity, profily Zpěv, Mluvení a Stream, referenční hlas.","za 3 minuty máš z neznámého mikrofonu použitelný profil. Od teď to můžeš používat denně."],
+ ["F3","v0.4","Efekty a soundboard","Autotune, harmonizér, pitch a formant, reverby, hlasové FX, soundboard s cíli a duckingem, Instant Replay.","autotune zní na tvém zpěvu dobře a zvuky jdou do Discordu přes klávesu."],
+ ["F4","v0.5","Routing a systém","Matice mixů, setup podle záměru, záložní zařízení, Opravit zvuk, tray, autostart, zkratky, PTT, WebSocket API.","Hlasivka nahradí Voicemeeter i při streamu."],
+ ["F5","v0.6","Coach: jádro","Ladička s pitch trace, cvičení S1–S7, T1, T5 a T7, check-in, osobní rekordy, trendy, bezpečnostní pravidla.","vidíš své centy a rozsah a za týden první trend."],
+ ["F6","v0.7","Coach: pro","Whisper CZ (tempo, pauzy, vata, artikulace), S8–S13, trénink na písničce, před a po, živé nápovědy, hlídání posunu.","trénuješ na vlastní písničce a vidíš mapu frází."],
+ ["F7","v1.0","Vyleštění","Design pass, otisk hlasu, mini režim, instalátor (Inno Setup + VB-CABLE + WebView2), podepsaná appka, přístupnost.","nainstaluješ to na čistý počítač jedním souborem."],
+ ["F8","později","Prémiové doplňky","Vlastní ovladač „Hlasivka Mic“, AI převod hlasu jako doplněk, neurální dereverb, režim „jen já“.","podle chuti a hardwaru."]
+];
+document.getElementById('road').innerHTML=road.map(r=>`<li><div class="v">${r[0]}<small>${r[1]}</small></div><div><h3>${r[2]}</h3><p>${r[3]}</p><p class="done">${r[4]}</p></div></li>`).join('');
+
+const mods=["Čištění","Tvar","Dynamika","Efekty"],g=document.getElementById('mods');
+g.innerHTML=mods.map((m,i)=>{const x=170+i*82;return `<rect x="${x}" y="105" width="70" height="90" rx="10" fill="#45284f"/><rect x="${x+8}" y="${170-i*14}" width="54" height="${17+i*14}" rx="4" fill="${i===3?'#ff4d3d':'#c9a6e0'}" opacity=".85"/><text x="${x+35}" y="126">${m}</text>`}).join('');
+let raw="M20 150",cl="M490 150";
+for(let i=0;i<=130;i++){const x=20+i;const y=150+Math.sin(i/5)*28*Math.sin(i/40)+(Math.sin(i*12.9898)*43758.5453%1)*22-11;raw+=` L${x} ${y.toFixed(1)}`}
+for(let i=0;i<=130;i++){const x=490+i;const y=150+Math.sin(i/5)*30*Math.sin(i/42+0.2);cl+=` L${x} ${y.toFixed(1)}`}
+document.getElementById('raw').setAttribute('d',raw);document.getElementById('clean').setAttribute('d',cl);
+}
+</script>
+</body>
+</html>
