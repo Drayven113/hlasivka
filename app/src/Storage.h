@@ -36,6 +36,7 @@ struct AppSettings
     bool autostart = false;               // HKCU Run entry (Windows)
     bool trayOnClose = true;              // closing the window hides it to the tray, the virtual mic keeps working
     bool globalHotkeys = false;           // register hotkeys system-wide (Windows)
+    juce::var mixer { new juce::DynamicObject() };  // AudioEngine::Mixer fields, stored verbatim (Bridge clamps)
     juce::var hotkeys { new juce::DynamicObject() };  // action -> key string, stored verbatim
 
     juce::var toVar() const;

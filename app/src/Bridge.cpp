@@ -136,8 +136,32 @@ void Bridge::flushPending()
     for (auto& t : q) emit ("toast", t);
 }
 
+namespace
+{
+AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
+{
+    auto num = [&] (const char* k, float& f) { if (v.hasProperty (k)) f = static_cast<float> (static_cast<double> (v[k])); };
+    auto flag = [&] (const char* k, bool& b) { if (v.hasProperty (k)) b = static_cast<bool> (v[k]); };
+    if (v.hasProperty ("mediaDevice")) m.mediaDevice = v["mediaDevice"].toString();
+    if (v.hasProperty ("chatDevice")) m.chatDevice = v["chatDevice"].toString();
+    num ("mediaDb", m.mediaDb); num ("chatDb", m.chatDb); num ("micDb", m.micDb); num ("masterDb", m.masterDb); num ("chatMix", m.chatMix);
+    flag ("mediaMute", m.mediaMute); flag ("chatMute", m.chatMute); flag ("masterMute", m.masterMute);
+    return m;
+}
+juce::var mixerVar (const AudioEngine::Mixer& m)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("mediaDevice", m.mediaDevice); o->setProperty ("chatDevice", m.chatDevice);
+    o->setProperty ("mediaDb", m.mediaDb); o->setProperty ("chatDb", m.chatDb); o->setProperty ("micDb", m.micDb);
+    o->setProperty ("masterDb", m.masterDb); o->setProperty ("chatMix", m.chatMix);
+    o->setProperty ("mediaMute", m.mediaMute); o->setProperty ("chatMute", m.chatMute); o->setProperty ("masterMute", m.masterMute);
+    return juce::var (o);
+}
+} // namespace
+
 void Bridge::startEngine()
 {
+    eng.setMixer (mixerFrom (settings.mixer));
     AudioEngine::Config c;
     c.inputDevice = settings.inputDevice; c.monitorDevice = settings.monitorDevice; c.broadcastDevice = settings.broadcastDevice;
     c.inputChannel = settings.inputChannel; c.lowLatency = settings.lowLatency; c.bufferSamples = settings.bufferSamples;
@@ -240,6 +264,7 @@ var Bridge::metersVar()
     put (o, "outputShortTermLufs", m.outputShortTermLufs.load());
     put (o, "monitorPeakDb", lv.monitorPeakDb); put (o, "broadcastPeakDb", lv.broadcastPeakDb);
     put (o, "secondaryUnderruns", static_cast<juce::int64> (in.secondaryUnderruns));
+    put (o, "mediaPeakDb", lv.mediaPeakDb); put (o, "chatPeakDb", lv.chatPeakDb);
     put (o, "cpuPercent", in.cpuPercent);
     put (o, "monitorLatencyMs", in.monitorLatencyMs); put (o, "broadcastLatencyMs", in.broadcastLatencyMs);
     juce::Array<var> playing;
@@ -269,6 +294,7 @@ var Bridge::stateVar()
     put (sel, "lowLatency", settings.lowLatency); put (sel, "bufferSamples", settings.bufferSamples);
     put (s, "selected", sel);
     put (s, "settings", settingsVar());
+    put (s, "mixer", mixerVar (eng.mixer()));
     put (s, "profiles", profilesListVar());
     put (s, "currentId", current.id);
     put (s, "profile", profileVar (current));
@@ -280,6 +306,7 @@ var Bridge::stateVar()
     put (lat, "chainLatencySamples", in.chainLatencySamples); put (lat, "secondaryOpen", in.secondaryOpen);
     put (lat, "sameDevice", in.sameDevice); put (lat, "broadcastDevice", in.broadcastName); put (lat, "deviceType", in.deviceType);
     put (lat, "denoiserActive", in.denoiserActive);
+    put (lat, "mediaOpen", in.mediaOpen); put (lat, "chatOpen", in.chatOpen);
     put (s, "latency", lat);
     put (s, "meters", metersVar());
     put (s, "pads", padsVar());
@@ -849,6 +876,18 @@ void Bridge::registerMethods()
         d.startAsProcess();
         return okVar();
     };
+    // ---- mixer
+    sync["mixer.set"] = [this] (const var& a)
+    {
+        eng.setMixer (mixerFrom (a, eng.mixer()));
+        settings.mixer = mixerVar (eng.mixer());
+        saveSettings();
+        auto o = okVar(); put (o, "mixer", settings.mixer);
+        const auto in = eng.info();
+        put (o, "mediaOpen", in.mediaOpen); put (o, "chatOpen", in.chatOpen);
+        return o;
+    };
+
     // ---- system integration (Windows)
     auto sysReply = [this]
     {

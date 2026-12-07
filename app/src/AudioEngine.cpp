@@ -140,6 +140,42 @@ void AudioEngine::openSecondary (bool announce)
     secondaryLostToasted = false;
 }
 
+void AudioEngine::openCapture (SecondaryInput& in, const juce::String& name, std::atomic<bool>& active, bool announce, const char* label)
+{
+    active = false;
+    in.close();
+    if (name.isEmpty() || ! prepared.load()) return;
+    const auto err = in.open (name, sr, juce::jmax (maxBlock, 128));
+    if (err.isNotEmpty())
+    {
+        if (announce) toast ("error", juce::String (label) + ": zařízení " + name + " se nepodařilo otevřít, zkusím to znovu. (" + err + ")");
+        return;
+    }
+    active = true;
+}
+
+void AudioEngine::updateMixGains()
+{
+    auto g = [] (float db, bool mute) { return mute ? 0.0f : juce::Decibels::decibelsToGain (db, -60.0f); };
+    const float cm = juce::jlimit (-1.0f, 1.0f, mix.chatMix);
+    mediaG = g (mix.mediaDb, mix.mediaMute) * (cm > 0.0f ? 1.0f - cm : 1.0f);
+    chatG = g (mix.chatDb, mix.chatMute) * (cm < 0.0f ? 1.0f + cm : 1.0f);
+    micG = juce::Decibels::decibelsToGain (mix.micDb, -60.0f);
+    masterG = g (mix.masterDb, mix.masterMute);
+}
+
+void AudioEngine::setMixer (const Mixer& m)
+{
+    const bool reMedia = m.mediaDevice != mix.mediaDevice, reChat = m.chatDevice != mix.chatDevice;
+    mix = m;
+    mix.mediaDb = juce::jlimit (-60.0f, 6.0f, mix.mediaDb); mix.chatDb = juce::jlimit (-60.0f, 6.0f, mix.chatDb);
+    mix.micDb = juce::jlimit (-60.0f, 6.0f, mix.micDb); mix.masterDb = juce::jlimit (-60.0f, 6.0f, mix.masterDb);
+    mix.chatMix = juce::jlimit (-1.0f, 1.0f, mix.chatMix);
+    updateMixGains();
+    if (started && reMedia) openCapture (media, mix.mediaDevice, mediaActive, true, "Média");
+    if (started && reChat) openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
+}
+
 void AudioEngine::start (const Config& c)
 {
     cfg = c;
@@ -158,11 +194,15 @@ void AudioEngine::start (const Config& c)
             toast ("warn", "Režim nízké latence (exclusive) není k dispozici, používám sdílený režim.");
     }
     openSecondary (true);
+    openCapture (media, mix.mediaDevice, mediaActive, true, "Média");
+    openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
 }
 
 void AudioEngine::stop()
 {
     started = false;
+    mediaActive = false; chatActive = false;
+    media.close(); chat.close();
     sec.close();
     secondaryActive = false;
     dm.removeAudioCallback (this);
@@ -178,9 +218,17 @@ void AudioEngine::maintain()
         if (mainFailed.exchange (false))
             toast ("error", "Zvukové zařízení přestalo fungovat, zkouším ho znovu otevřít.");
         const auto err = openMain();
-        if (err.isEmpty()) { toast ("info", "Zvukové zařízení je zpět."); openSecondary (false); }
+        if (err.isEmpty())
+        {
+            toast ("info", "Zvukové zařízení je zpět.");
+            openSecondary (false);
+            openCapture (media, mix.mediaDevice, mediaActive, false, "Média");
+            openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
+        }
         return;
     }
+    if (mix.mediaDevice.isNotEmpty() && (media.hasFailed() || ! media.isOpen())) openCapture (media, mix.mediaDevice, mediaActive, false, "Média");
+    if (mix.chatDevice.isNotEmpty() && (chat.hasFailed() || ! chat.isOpen())) openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
     if (secondaryWanted && (sec.hasFailed() || ! sec.isOpen()))
     {
         if (! secondaryLostToasted)
@@ -225,6 +273,8 @@ AudioEngine::Info AudioEngine::info() const
     i.secondaryOpen = secondaryActive.load() && sec.isOpen();
     i.broadcastName = sec.deviceName();
     i.secondaryUnderruns = sec.underruns();
+    i.mediaOpen = mediaActive.load() && media.isOpen();
+    i.chatOpen = chatActive.load() && chat.isOpen();
     i.cpuPercent = d.getCpuUsage() * 100.0;
     i.denoiserActive = const_cast<hlas::VoiceChain&> (voice).denoiser().active();
     const double rate = dev != nullptr ? dev->getCurrentSampleRate() : sr;
@@ -251,7 +301,7 @@ AudioEngine::Info AudioEngine::info() const
 AudioEngine::Levels AudioEngine::levels() const
 {
     auto db = [] (float lin) { return lin > 1e-6f ? 20.0f * std::log10 (lin) : -120.0f; };
-    return { db (monPeak.load()), db (bcPeak.load()), pitchHz.load(), pitchClarity.load() };
+    return { db (monPeak.load()), db (bcPeak.load()), pitchHz.load(), pitchClarity.load(), db (mediaPeak.load()), db (chatPeak.load()) };
 }
 
 // ---------------------------------------------------------------- processing
@@ -267,7 +317,7 @@ void AudioEngine::prepareProcessing (double sampleRate, int block)
     board.prepare (sr, maxBlock);
     rec.prepare (sr);
     pitch.prepare (sr);
-    for (auto* v : { &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
+    for (auto* v : { &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
     if (! noiseProfile.empty()) voice.denoiser().setProfile (noiseProfile);
     params.write (tmpParams);  // make the next block re-apply the current params to the freshly prepared chains
     muteCur = 1.0f;
@@ -319,8 +369,39 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
     processMono (src, bcBuf.data(), monBuf.data(), n);
 
     const float* mainOut = (sameDevice && ! monitorOn.load (std::memory_order_relaxed)) ? bcBuf.data() : monBuf.data();
-    for (int c = 0; c < numOut; ++c)
-        if (out[c] != nullptr) std::copy (mainOut, mainOut + n, out[c]);
+    if (sameDevice)  // the headphone device is the virtual mic: never mix media/chat into the broadcast
+    {
+        for (int c = 0; c < numOut; ++c)
+            if (out[c] != nullptr) std::copy (mainOut, mainOut + n, out[c]);
+        return;
+    }
+
+    // Headphone mix: own voice (monitor) + Media + Chat, through the master fader. Stereo.
+    const bool mOn = mediaActive.load (std::memory_order_relaxed), cOn = chatActive.load (std::memory_order_relaxed);
+    if (mOn) media.pull (medL.data(), medR.data(), n);
+    if (cOn) chat.pull (chL.data(), chR.data(), n);
+    const float mg = mOn ? mediaG.load (std::memory_order_relaxed) : 0.0f, cg = cOn ? chatG.load (std::memory_order_relaxed) : 0.0f;
+    const float ag = masterG.load (std::memory_order_relaxed);
+    const float inv = 1.0f / static_cast<float> (n), dm_ = (mg - mediaCur) * inv, dc = (cg - chatCur) * inv, da = (ag - masterCur) * inv;
+    float* L = numOut > 0 ? out[0] : nullptr;
+    float* R = numOut > 1 ? out[1] : nullptr;
+    float pm = 0.0f, pc = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        mediaCur += dm_; chatCur += dc; masterCur += da;
+        const auto k = static_cast<size_t> (i);
+        const float ml = mOn ? medL[k] * mediaCur : 0.0f, mr = mOn ? medR[k] * mediaCur : 0.0f;
+        const float cl = cOn ? chL[k] * chatCur : 0.0f, cr = cOn ? chR[k] * chatCur : 0.0f;
+        pm = juce::jmax (pm, std::abs (ml), std::abs (mr));
+        pc = juce::jmax (pc, std::abs (cl), std::abs (cr));
+        if (L != nullptr) L[i] = juce::jlimit (-1.0f, 1.0f, (mainOut[i] + ml + cl) * masterCur);
+        if (R != nullptr) R[i] = juce::jlimit (-1.0f, 1.0f, (mainOut[i] + mr + cr) * masterCur);
+    }
+    for (int c = 2; c < numOut; ++c)
+        if (out[c] != nullptr) std::fill (out[c], out[c] + n, 0.0f);
+    const float decay = std::exp (-static_cast<float> (n) / (0.3f * static_cast<float> (sr)));
+    mediaPeak.store (juce::jmax (pm, mediaPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
+    chatPeak.store (juce::jmax (pc, chatPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
 }
 
 void AudioEngine::processMono (const float* in, float* bc, float* mon, int n) noexcept
@@ -360,10 +441,12 @@ void AudioEngine::processChunk (const float* in, float* bc, float* mon, int n) n
                       && (! pttEnabled.load (std::memory_order_relaxed) || pttDown.load (std::memory_order_relaxed));
     const float step = static_cast<float> (1.0 / (0.005 * sr));  // 5 ms mute ramp
     const float tgt = open ? 1.0f : 0.0f;
+    const float mic = micG.load (std::memory_order_relaxed), dmic = (mic - micCur) / static_cast<float> (n);
     for (int i = 0; i < n; ++i)
     {
         muteCur += juce::jlimit (-step, step, tgt - muteCur);
-        bc[i] *= muteCur;
+        micCur += dmic;
+        bc[i] *= muteCur * micCur;  // mixer "Mic" fader = your level in the broadcast
     }
 
     board.process (bc, padAll.data(), padOnly.data(), n);

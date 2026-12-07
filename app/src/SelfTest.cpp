@@ -1,3 +1,4 @@
+#include "SecondaryInput.h"
 #include "GlobalHotkeys.h"
 #include "SelfTest.h"
 
@@ -355,6 +356,31 @@ void testSecondary()
     CHECK (u.latencyMs() >= 0);
 }
 
+void testSecondaryInput()
+{
+    SECTION ("secondary input (mixer capture) drift");
+    SecondaryInput si;
+    si.prepareForTest (48000.0, 48000.0, 256);  // the capture clock really runs 0.1 % slow
+    const double inRate = 47952.0, outRate = 48000.0;
+    const auto src = sine (440.0, 0.5, 30.0, 48000.0);
+    size_t pIdx = 0;
+    double tIn = 0, tOut = 0;
+    std::vector<float> l (256), r (256), all;
+    int consumed = 0;
+    while (consumed < static_cast<int> (20.0 * outRate / 256.0))
+    {
+        if (tIn <= tOut) { si.push (src.data() + pIdx, src.data() + pIdx, 256); pIdx += 256; tIn += 256.0 / inRate; }
+        else { si.pull (l.data(), r.data(), 256); all.insert (all.end(), l.begin(), l.end()); tOut += 256.0 / outRate; ++consumed; }
+    }
+    size_t first = 0; while (first < all.size() && std::abs (all[first]) < 1e-9f) ++first;
+    CHECK (first < 4000);
+    // after settling: no dropouts (a dropout = a run of zeros inside the sine)
+    CHECK (si.underruns() <= 1);
+    float maxStep = 0;
+    for (size_t i = first + 48000; i < all.size(); ++i) maxStep = std::max (maxStep, std::abs (all[i] - all[i - 1]));
+    CHECK (maxStep < 0.1f);  // 440 Hz at 0.5 moves <= 0.029 per sample
+}
+
 // ---------------------------------------------------------------- Bridge
 void testBridge (const juce::File& root)
 {
@@ -498,6 +524,7 @@ int runSelfTest()
     testSoundboard (root);
     testEngine (root);
     testSecondary();
+    testSecondaryInput();
     testBridge (root);
     testDeviceFailure();
     root.deleteRecursively();

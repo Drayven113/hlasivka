@@ -27,6 +27,7 @@
 #include <hlas/voice_chain.h>
 
 #include "Recorder.h"
+#include "SecondaryInput.h"
 #include "SecondaryOutput.h"
 #include "Soundboard.h"
 
@@ -47,8 +48,18 @@ public:
         double sampleRate = 0, monitorLatencyMs = 0, broadcastLatencyMs = 0, cpuPercent = 0;
         int bufferSamples = 0, inputLatencySamples = 0, outputLatencySamples = 0, chainLatencySamples = 0;
         unsigned long long secondaryUnderruns = 0;
+        bool mediaOpen = false, chatOpen = false;
     };
-    struct Levels { float monitorPeakDb, broadcastPeakDb, pitchHz, pitchClarity; };
+    struct Levels { float monitorPeakDb, broadcastPeakDb, pitchHz, pitchClarity, mediaPeakDb, chatPeakDb; };
+    // Sonar-style mixer: Media and Chat are captured from virtual cables (apps play into e.g. "CABLE-A Input", Hlasivka
+    // records "CABLE-A Output") and mixed into the headphones; Mic is the level of your voice in the broadcast.
+    struct Mixer
+    {
+        juce::String mediaDevice, chatDevice;  // capture device names, empty = channel off
+        float mediaDb = 0.0f, chatDb = 0.0f, micDb = 0.0f, masterDb = 0.0f;  // -60..+6 dB
+        float chatMix = 0.0f;                  // -1 = only media, 0 = both full, +1 = only chat
+        bool mediaMute = false, chatMute = false, masterMute = false;
+    };
 
     AudioEngine();
     ~AudioEngine() override;
@@ -75,6 +86,8 @@ public:
     void setNoiseProfile (const std::vector<float>& binPower);
     void clearNoiseProfile();
     bool hasNoiseProfile() const { return ! noiseProfile.empty(); }
+    void setMixer (const Mixer&);  // reopens capture devices whose names changed
+    const Mixer& mixer() const { return mix; }
 
     Info info() const;
     Levels levels() const;
@@ -99,6 +112,8 @@ private:
     void toast (const char* kind, const juce::String& cs) { if (onToast) onToast (kind, cs); }
     juce::String openMain();
     void openSecondary (bool announce);
+    void openCapture (SecondaryInput&, const juce::String& name, std::atomic<bool>& active, bool announce, const char* labelCs);
+    void updateMixGains();
 
     juce::AudioDeviceManager dm;
     SecondaryOutput sec;
@@ -126,6 +141,12 @@ private:
     float muteCur = 1.0f, monCur = 0.0f;
     std::atomic<float> monPeak { 0.0f }, bcPeak { 0.0f }, pitchHz { 0.0f }, pitchClarity { 0.0f };
 
-    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly;
+    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR;
+    SecondaryInput media, chat;
+    Mixer mix;
+    std::atomic<bool> mediaActive { false }, chatActive { false };
+    std::atomic<float> mediaG { 1.0f }, chatG { 1.0f }, micG { 1.0f }, masterG { 1.0f };
+    float mediaCur = 1.0f, chatCur = 1.0f, micCur = 1.0f, masterCur = 1.0f;
+    std::atomic<float> mediaPeak { 0.0f }, chatPeak { 0.0f };
     int activeInputs = 0, inputChannelMode = -1;
 };
