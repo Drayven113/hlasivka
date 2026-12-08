@@ -53,11 +53,29 @@ export default {
             recBtn.classList.remove('on');
             recText.textContent = t('Hotovo. Pusť si obě verze do sluchátek a porovnej.', 'Done. Play both versions in your headphones and compare.');
             const a = await call('test.analyze');
-            if (a.ok) { result = a; render(); }
+            if (a.ok) { result = a; render(); advise(a); }
           }
           document.querySelectorAll('.take .play').forEach((b) => { b.innerHTML = ico('play', 24); });
         }
       }, 120);
+    }
+    // Recommendations from the take: what to change for this mic and room, each with a one-click fix.
+    const recs = h('div', { class: 'rec-list' });
+    const recCard = h('div', { class: 'card stack', hidden: true, style: 'margin-top:16px' }, h('h2', {}, t('Doporučení pro tvůj mikrofon', 'Recommendations for your mic')), recs);
+    function advise(a) {
+      const raw = a.raw, pr = a.processed, P = store.params, list = [];
+      const item = (icon, text, label, fix) => list.push(h('div', { class: 'rec-item', style: '--c:var(--blue)' }, h('span', { class: 'ic', html: ico(icon, 18) }), h('span', {}, text),
+        fix ? h('button', { class: 'btn small primary', onclick: (e) => { store.edit(fix); e.currentTarget.disabled = true; e.currentTarget.textContent = t('Hotovo', 'Done'); } }, label) : h('span', { class: 'chip' }, ico('check', 13), 'OK')));
+      if (raw.voiceDb < -30) item('mic', t('Hlas je hodně tichý. Přidám vstupní zesílení.', 'Your voice is very quiet. I\'ll add input gain.'), t('Zesílit', 'Boost'), (p) => { p.input.gainDb = Math.min(24, p.input.gainDb + Math.min(12, -24 - raw.voiceDb)); });
+      else if (raw.peakDb > -2) item('triangle-alert', t('Mikrofon se přebuzuje. Ztlumím vstup.', 'The mic is clipping. I\'ll lower the input.'), t('Ztlumit', 'Lower'), (p) => { p.input.gainDb = Math.max(-24, p.input.gainDb - 6); });
+      else item('mic', t('Hlasitost mikrofonu je v pořádku.', 'Mic level is fine.'));
+      if (raw.noiseDb > -50) item('waves', t('V místnosti je dost šumu. Doporučuju silnější odšumění.', 'There\'s quite a lot of room noise. Stronger noise removal is recommended.'), t('Silnější odšumění', 'Stronger cleanup'), (p) => { p.denoise.on = true; p.denoise.amount = 0.95; p.denoise.spectralReductionDb = 18; });
+      else if (raw.noiseDb < -65 && P.denoise.amount > 0.6) item('sparkles', t('Máš tiché prostředí. Jemnější odšumění zachová přirozenější hlas.', 'Your room is quiet. Gentler noise removal keeps the voice more natural.'), t('Přirozenější', 'More natural'), (p) => { p.denoise.amount = 0.5; p.denoise.spectralReductionDb = 8; });
+      else item('sparkles', t('Odšumění sedí k tvé místnosti.', 'Noise removal suits your room.'));
+      if (pr.voiceDb < -24) item('volume-2', t('Po úpravě jsi pořád tišší, než je běžné. Přidám hlasitost a vyrovnání hlasu.', 'After processing you\'re still quieter than usual. I\'ll add level and voice levelling.'), t('Hlasitěji', 'Louder'), (p) => { p.comp.makeupDb = Math.min(24, p.comp.makeupDb + Math.min(10, -18 - pr.voiceDb)); p.leveler.on = true; });
+      if (raw.snrDb < 25) item('ear', t('Hlas se od pozadí moc neodlišuje. Pomůže zapnout „Hlas na dálku“ a mluvit blíž k mikrofonu.', 'Your voice doesn\'t stand out from the background much. Turn on "Distance voice" and talk closer to the mic.'), t('Zapnout', 'Turn on'), (p) => { p.leveler.on = true; });
+      recs.replaceChildren(...list);
+      recCard.hidden = false;
     }
     recBtn.onclick = async () => {
       if (recBtn.classList.contains('on')) { await call('test.stop'); return; }
@@ -67,9 +85,9 @@ export default {
       watch();
     };
     el.append(
-      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Test zvuku', 'Sound test')), h('p', {}, t('Nahraj krátkou ukázku a poslechni si ji před a po úpravě. Čísla ukážou, kolik šumu zmizelo a o kolik se zlepšil odstup hlasu od šumu.', 'Record a short take and listen to it before and after processing. The numbers show how much noise is gone and how much clearer your voice stands out.')))),
+      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Kontrola mikrofonu', 'Mic check')), h('p', {}, t('Promluv 8 sekund. Hlasivka tě poslechne, ukáže rozdíl před a po a navrhne nastavení přesně pro tvůj mikrofon.', 'Talk for 8 seconds. Hlasivka listens, shows the before/after difference and suggests settings for exactly your mic.')))),
       h('div', { class: 'card', style: 'display:grid;justify-items:center;gap:14px;padding:30px;margin-bottom:16px' }, recBtn, recText,
         h('p', { class: 'note' }, t('Přehrává se do sluchátek, na dobu přehrávání se ztlumí živý odposlech.', 'Plays into your headphones; the live monitor is muted while it plays.'))),
-      takes, summary);
+      recCard, takes, summary);
   },
 };

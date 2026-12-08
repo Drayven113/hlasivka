@@ -1,6 +1,13 @@
 #include "AudioEngine.h"
 #include "I18n.h"
 
+bool AudioEngine::isVirtualDevice (const juce::String& n)
+{
+    for (auto* k : { "CABLE", "Hlasivka", "VB-Audio", "Voicemeeter", "VoiceMeeter" })
+        if (n.containsIgnoreCase (k)) return true;
+    return false;
+}
+
 #include <cmath>
 
 namespace
@@ -73,7 +80,11 @@ juce::String AudioEngine::openMain()
         if (t == nullptr) return juce::String();
         t->scanForDevices();
         const auto names = t->getDeviceNames (input);
-        return names[juce::jmax (0, t->getDefaultDeviceIndex (input))];
+        const auto def = names[juce::jmax (0, t->getDefaultDeviceIndex (input))];
+        if (! isVirtualDevice (def)) return def;
+        // Windows default is a virtual cable (e.g. "Hlasivka Mic" set as default recording device): use a real one.
+        for (auto& n : names) if (! isVirtualDevice (n)) return n;
+        return def;
     };
     auto setup = dm.getAudioDeviceSetup();
     setup.inputDeviceName = cfg.inputDevice.isNotEmpty() ? cfg.inputDevice : defaultName (true);

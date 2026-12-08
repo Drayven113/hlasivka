@@ -169,12 +169,26 @@ private:
             return juce::var (o);
         }
 
-        void startNativeDrag()
+        // Own title bar drag: follow the mouse until the button is released (JUCE swallows WM_NCLBUTTONDOWN/HTCAPTION).
+        struct Dragger final : juce::Timer
         {
-           #if JUCE_WINDOWS
-            if (auto* peer = getPeer()) GlobalHotkeys::beginWindowDrag (peer->getNativeHandle());
-           #endif
-        }
+            MainWindow& w;
+            juce::Point<int> grab;
+            explicit Dragger (MainWindow& win) : w (win) {}
+            void begin()
+            {
+                if (w.isFullScreen()) w.setFullScreen (false);
+                grab = juce::Desktop::getMousePosition() - w.getPosition();
+                startTimerHz (120);
+            }
+            void timerCallback() override
+            {
+                if (! juce::ModifierKeys::getCurrentModifiersRealtime().isLeftButtonDown()) { stopTimer(); return; }
+                w.setTopLeftPosition (juce::Desktop::getMousePosition() - grab);
+            }
+        } dragger { *this };
+
+        void startNativeDrag() { dragger.begin(); }
 
         void applySystem()
         {

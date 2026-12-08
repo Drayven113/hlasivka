@@ -87,7 +87,7 @@ TEST(profile_json_roundtrip_builtins) {
     CHECK(profileToJson(back) == js);
   }
   CHECK(b[0].params.effects.reverb.on && b[0].params.effects.reverb.type == ReverbType::Plate);
-  CHECK(b[1].params.comp.ratio == 3.0f && !b[1].params.effects.reverb.on);
+  CHECK(b[1].params.comp.ratio == 3.5f && !b[1].params.effects.reverb.on);
   CHECK(b[2].params.comp.ratio == 4.0f && b[2].params.saturation.on && b[2].params.output.targetLufs == -16.0f);
 }
 

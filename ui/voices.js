@@ -1,4 +1,4 @@
-import { store } from './app.js';
+import { store, hearEffects } from './app.js';
 import { h, fmt, fader } from './widgets.js';
 import { ico } from './icons.js';
 import { t } from './i18n.js';
@@ -14,14 +14,6 @@ const vfx = (type, amount = 0.8, st = 0, fm = 0) => (e) => { reset(e); e.voiceFx
 
 export const PRESETS = [
   { id: 'off', name: t('Můj hlas', 'My voice'), sub: t('Bez změny', 'No change'), icon: 'smile', g: 'linear-gradient(135deg,#c1d3fe,#8aa2ff)', apply: reset },
-  { id: 'girl', name: t('Dívka', 'Girl'), sub: t('Vyšší a jemnější', 'Higher and softer'), icon: 'venus', g: 'linear-gradient(135deg,#f9a8d4,#a78bfa)', apply: shift(4, 3) },
-  { id: 'deep', name: t('Hluboký', 'Deep voice'), sub: t('Basový rádiový hlas', 'Bassy radio voice'), icon: 'waves', g: 'linear-gradient(135deg,#4c66ee,#1b2550)', apply: shift(-4, -2.5) },
-  { id: 'kid', name: t('Dítě', 'Kid'), sub: t('Malý a hravý', 'Small and playful'), icon: 'baby', g: 'linear-gradient(135deg,#7dd3fc,#818cf8)', apply: shift(7, 5) },
-  { id: 'giant', name: t('Obr', 'Giant'), sub: t('Obrovský a temný', 'Huge and dark'), icon: 'mountain', g: 'linear-gradient(135deg,#6366f1,#312e81)', apply: shift(-8, -6) },
-  { id: 'chip', name: t('Veverka', 'Chipmunk'), sub: t('Rychlý a pištivý', 'Squeaky and fast'), icon: 'squirrel', g: 'linear-gradient(135deg,#fcd34d,#fb923c)', apply: shift(12, 0, false) },
-  { id: 'robot', name: 'Robot', sub: t('Kovový syntetický', 'Metallic synth'), icon: 'bot', g: 'linear-gradient(135deg,#94a3b8,#475569)', apply: vfx(1, 0.85) },
-  { id: 'alien', name: t('Mimozemšťan', 'Alien'), sub: t('Divná barva hlasu', 'Strange timbre'), icon: 'rocket', g: 'linear-gradient(135deg,#5eead4,#6366f1)', apply: shift(3, -6) },
-  { id: 'demon', name: t('Démon', 'Demon'), sub: t('Temný dvojhlas', 'Dark double voice'), icon: 'flame', g: 'linear-gradient(135deg,#fb7185,#7f1d1d)', apply: vfx(6, 0.9) },
   { id: 'radio', name: t('Rádio', 'Radio'), sub: t('Starý tranzistor', 'Old transistor'), icon: 'radio', g: 'linear-gradient(135deg,#fdba74,#b45309)', apply: vfx(2, 0.9) },
   { id: 'phone', name: t('Telefon', 'Phone call'), sub: t('Úzké pásmo', 'Narrow band'), icon: 'phone', g: 'linear-gradient(135deg,#86efac,#15803d)', apply: vfx(3, 0.9) },
   { id: 'mega', name: t('Megafon', 'Megaphone'), sub: t('Na demonstraci', 'Crowd control'), icon: 'megaphone', g: 'linear-gradient(135deg,#fca5a5,#dc2626)', apply: vfx(4, 0.85) },
@@ -40,7 +32,7 @@ export const quickList = () => PRESETS.map((p) => [p.id, p.name, p.icon, (pp) =>
 
 export default {
   mount(el) {
-    const cards = PRESETS.map((p) => h('button', { class: 'vc', 'aria-pressed': 'false', onclick: () => store.edit((pp) => p.apply(pp.effects)) },
+    const cards = PRESETS.map((p) => h('button', { class: 'vc', 'aria-pressed': 'false', onclick: () => { store.edit((pp) => p.apply(pp.effects)); if (p.id !== 'off') hearEffects(); } },
       h('div', { class: 'art', style: '--g:' + p.g, html: ico(p.icon, 52) }),
       h('div', { class: 'txt' }, h('b', {}, p.name), h('small', {}, p.sub))));
     const E = () => store.params.effects;
@@ -59,8 +51,13 @@ export default {
         'Changing your voice adds about 25 ms of delay, only while it is on. Everyone on air hears it; hear it yourself with the monitor set to "How others hear you".')));
     store.on(() => cards.forEach((c, i) => c.setAttribute('aria-pressed', String(isActive(PRESETS[i])))));
     el.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Změna hlasu', 'Voice changer')),
-      h('p', {}, t('Jedním klikem jiný hlas. Funguje živě v Discordu, hrách i na streamu a jde vypnout kartou „Můj hlas“.',
-        'A different voice in one click. Works live in Discord, games and on stream; switch back with "My voice".')))),
-      h('div', { class: 'vcgrid' }, ...cards), tune);
+      h('p', {}, t('Zvukové efekty pro hlas jedním klikem, živě v Discordu, hrách i na streamu. Zpět přepneš kartou „Můj hlas“.',
+        'Voice effects in one click, live in Discord, games and on stream. Switch back with "My voice".')))),
+      h('div', { class: 'vcgrid' }, ...cards),
+      h('div', { class: 'comingsoon', style: 'margin-top:16px' }, h('span', { class: 'chip' }, ico('sparkles', 14), t('Připravujeme', 'Coming soon')),
+        h('b', { style: 'font-size:17px' }, t('AI hlasy (dívka, hluboký hlas, postavy…)', 'AI voices (girl, deep voice, characters…)')),
+        h('p', { class: 'muted', style: 'font-size:14px' }, t('Přirozená změna hlasu potřebuje AI model (jako RVC), ne jen posun výšky, jinak zní hlas uměle. Přidáme ho v další verzi.',
+          'A natural voice change needs an AI model (like RVC), not just a pitch shift, otherwise it sounds fake. It comes in a later version.'))),
+      tune);
   },
 };

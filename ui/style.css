@@ -38,6 +38,7 @@ p{margin:0}
 
 /* ---------- shell ---------- */
 .app{display:grid;grid-template-columns:84px minmax(0,1fr);height:calc(100vh - var(--tb))}
+.side{padding-top:6px}
 .side{display:flex;flex-direction:column;align-items:center;padding:22px 0;gap:10px}
 .brand{padding:0 0 10px}
 .fab{all:unset;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#8aa2ff,#4c66ee);color:#fff;cursor:pointer;box-shadow:0 12px 26px -8px rgba(76,102,238,.75);margin-bottom:14px;transition:transform .2s var(--ease)}
@@ -53,7 +54,7 @@ p{margin:0}
 .side .ver{display:none}
 .main{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;padding:14px 18px 14px 0;gap:14px}
 .view{overflow:auto;padding:18px 18px 48px 4px}
-.view[hidden]{display:none}
+[hidden]{display:none!important}
 .view.enter{animation:viewIn .35s var(--ease)}
 @keyframes viewIn{from{opacity:0;transform:translateY(8px)}}
 
@@ -329,10 +330,6 @@ ol.guide b{color:var(--ink);font-weight:700}
 .vc[aria-pressed=true] .txt b::after{content:" ●";color:var(--blue)}
 
 /* ---------- built-in sound library ---------- */
-.lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
-.libi{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 10px 10px 12px;border-radius:18px;background:var(--surf);border:1px solid rgba(255,255,255,.85);box-shadow:var(--sh)}
-.libi .ic{width:34px;height:34px;border-radius:11px}
-.libi b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ---------- onboarding / update banners ---------- */
 .banner{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;border-radius:var(--r2);background:var(--navy);color:#fff;margin-bottom:14px;box-shadow:var(--sh2);animation:tin .4s var(--ease)}
@@ -380,3 +377,33 @@ body.mini.popopen .widget{height:84px}
   h1{font-size:42px}
 }
 @media (min-width:2400px){.view>*{max-width:2200px;margin-left:auto;margin-right:auto}}
+
+/* v0.3 touches */
+.wpill{all:unset;display:flex;align-items:center;gap:6px;height:28px;padding:0 12px;margin-right:6px;border-radius:99px;font-size:13px;font-weight:700;color:var(--blue);background:rgba(204,219,253,.55);cursor:pointer;transition:background .15s,transform .2s var(--spring)}
+.wpill:hover{background:var(--peri);transform:translateY(-1px)}
+.wpill:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.sidelogo{width:44px;height:44px;border-radius:50%;margin:4px 0 10px;box-shadow:0 8px 20px -8px rgba(76,102,238,.6)}
+/* small helper texts: a soft info chip instead of faint grey */
+p.note{color:#40507f;background:rgba(204,219,253,.38);border-radius:12px;padding:9px 12px;font-size:13px;line-height:1.45}
+.report.good,.report.bad{border-radius:14px}
+/* scrollbars in the app palette */
+*{scrollbar-width:thin;scrollbar-color:#b6ccfe transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#c1d3fe;border-radius:99px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#abc4ff;border:3px solid transparent;background-clip:padding-box}
+/* custom dropdown replacing native <select> lists */
+.dd{position:relative;display:inline-flex;min-width:0}
+.dd>button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:42px;padding:0 12px 0 14px;border-radius:14px;background:var(--surf2);font-weight:700;font-size:14px;color:var(--ink);cursor:pointer;white-space:nowrap;overflow:hidden;transition:background .15s}
+.dd>button span{overflow:hidden;text-overflow:ellipsis}
+.dd>button:hover{background:var(--peri)}
+.dd>button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ddlist{position:fixed;z-index:60;min-width:200px;max-height:320px;overflow:auto;padding:6px;border-radius:16px;background:rgba(255,255,255,.97);border:1px solid var(--peri2);box-shadow:var(--sh2);animation:ddIn .16s var(--ease)}
+@keyframes ddIn{from{opacity:0;transform:translateY(-4px) scale(.98)}}
+.ddlist button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:9px 12px;border-radius:11px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+.ddlist button:hover,.ddlist button:focus-visible{background:var(--lav)}
+.ddlist button[aria-selected=true]{background:var(--peri);color:var(--blue)}
+.comingsoon{display:grid;gap:6px;place-items:start;padding:20px;border-radius:var(--r);background:linear-gradient(135deg,rgba(204,219,253,.6),rgba(255,255,255,.7));border:1px dashed var(--peri3)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700;background:var(--lav);color:var(--blue)}
+.rec-list{display:grid;gap:10px}
+.rec-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;background:var(--surf2)}

@@ -53,6 +53,12 @@ export async function loadScene(id) {
   const r = await call('profiles.load', { id });
   if (r.ok) { await store.refresh(); toast('info', t('Scéna „', 'Scene "') + r.profile.name + t('“ je aktivní.', '" is active.')); }
 }
+export async function hearEffects() {
+  const m = store.state.settings.monitor;
+  if (!m || m.source === 'broadcast') return;
+  const r = await hlas.call('setMonitor', { source: 'broadcast' });
+  if (r.ok) { store.state.settings.monitor = r.monitor; toast('info', t('Odposlech přepnut na „Jak tě slyší ostatní“, aby byly efekty slyšet.', 'Monitor switched to "How others hear you" so you can hear the effects.')); }
+}
 export async function toggleMute() {
   const r = await call('setMute', { on: !store.state.settings.mute });
   if (r.ok) { store.state.settings.mute = r.mute; emitChange('state'); }
@@ -66,7 +72,7 @@ const VIEWS = [
   ['hlasy', t('Změna hlasu', 'Voice changer'), 'venus', voices],
   ['efekty', t('Efekty', 'Effects'), 'wand-sparkles', effects],
   ['soundboard', t('Soundboard', 'Soundboard'), 'layout-grid', pads],
-  ['test', t('Test zvuku', 'Sound test'), 'flask-conical', soundtest],
+  ['test', t('Kontrola mikrofonu', 'Mic check'), 'flask-conical', soundtest],
   ['nastaveni', t('Nastavení', 'Settings'), 'settings-2', settings],
 ];
 
@@ -92,10 +98,10 @@ function titleBar() {
   drag.addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 1) win('drag'); });
   drag.addEventListener('dblclick', () => win('toggleMaximize'));
   const b = (icon, label, fn, cls = '') => h('button', { class: 'wbtn ' + cls, 'aria-label': label, title: label, html: ico(icon, 16), onclick: fn });
-  return h('header', { class: 'titlebar' }, drag,
-    b('picture-in-picture-2', t('Mini widget (vždy navrchu)', 'Mini widget (always on top)'), () => setMini(true)),
+  const widgetBtn = h('button', { class: 'wpill', title: t('Malý overlay, vždy navrchu', 'Small overlay, always on top'), onclick: () => setMini(true) },
+    h('span', { html: ico('picture-in-picture-2', 15) }), t('Widget', 'Widget'));
+  return h('header', { class: 'titlebar' }, drag, widgetBtn,
     b('minus', t('Minimalizovat', 'Minimise'), () => win('minimize')),
-    b('maximize', t('Maximalizovat', 'Maximise'), () => win('toggleMaximize')),
     b('x', t('Zavřít', 'Close'), () => win('close'), 'close'));
 }
 
@@ -204,6 +210,16 @@ function askLanguage() {
   });
 }
 
+// First start: walk the user through tuning their main (talking) scene to their own mic.
+function firstRunSetup() {
+  const close = modal(t('Vítej v Hlasivce', 'Welcome to Hlasivka'), h('div', { class: 'stack' },
+    h('p', {}, t('Pojďme nastavit tvůj hlavní mikrofon. Zabere to asi minutu: chvíli budeš potichu, pak přečteš krátký text a Hlasivka podle toho nastaví zvuk přesně pro tvůj mikrofon a místnost.',
+      'Let\'s set up your main mic. It takes about a minute: stay quiet for a moment, then read a short text, and Hlasivka tunes the sound exactly to your mic and room.'))),
+  [[t('Později', 'Later'), 'ghost', () => { call('setSettings', { firstRun: false }); }],
+   [t('Začít nastavení', 'Start setup'), 'primary', () => { call('setSettings', { firstRun: false }); go('sceny'); window.dispatchEvent(new CustomEvent('hlas:setup', { detail: 'talk' })); }]]);
+  return close;
+}
+
 export async function installCable(ab = false) {
   toast('info', t('Připravuju virtuální mikrofon…', 'Setting up the virtual mic…'));
   const r = await call('system.installCable', { ab });
@@ -244,7 +260,7 @@ async function checkUpdate(bannerHost) {
 async function boot() {
   const root = $('#app');
   const side = h('nav', { class: 'side', 'aria-label': t('Hlavní navigace', 'Main navigation') },
-    h('button', { class: 'fab', title: t('Nová scéna', 'New scene'), 'aria-label': t('Nová scéna', 'New scene'), html: ico('plus', 24), onclick: () => { go('sceny'); window.dispatchEvent(new CustomEvent('hlas:newscene')); } }));
+    h('img', { class: 'sidelogo', src: 'icon-64.png', alt: '' }));
   const banners = h('div', { class: 'banners' });
   const main = h('div', { class: 'main' }, h('div', {}, banners, topBar()));
   for (const [id, label, icoName] of VIEWS) {
@@ -272,6 +288,7 @@ async function boot() {
     if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') { e.preventDefault(); toggleMute(); }
   });
   if (store.state.settings.firstRun && !store.state.settings.language) await askLanguage();
+  if (store.state.settings.firstRun) firstRunSetup();
   const cb = cableBanner();
   if (cb) banners.append(cb);
   checkUpdate(banners);

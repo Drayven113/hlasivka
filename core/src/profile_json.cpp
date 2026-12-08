@@ -206,14 +206,22 @@ std::vector<Profile> builtinProfiles() {
 
   Profile& talk = v[1];  // Mluvení: the ChainParams defaults
   talk.name = L("Mluvení", "Talking"); talk.kind = ProfileKind::Speaking;
-  talk.params.leveler.on = true;
+  {
+    // Uncalibrated "broadcast voice": a little chest (120 Hz), presence (3.5 kHz) and air, levelled and loud enough.
+    auto& p = talk.params;
+    p.leveler.on = true; p.leveler.targetDb = -20.0f;
+    p.eq.lowShelf.gainDb = 2.0f; p.eq.bands[1].gainDb = 2.0f; p.eq.highShelf.gainDb = 1.5f;
+    p.comp.ratio = 3.5f; p.comp.makeupDb = 6.0f;
+  }
 
   Profile& stream = v[2];  // Stream
   stream.name = "Stream"; stream.kind = ProfileKind::Stream;
   {
     auto& p = stream.params;
     p.denoise.amount = 0.85f;
-    p.leveler.on = true;
+    p.leveler.on = true; p.leveler.targetDb = -19.0f;
+    p.eq.lowShelf.gainDb = 2.5f; p.eq.bands[1].gainDb = 2.5f; p.eq.highShelf.gainDb = 2.0f;
+    p.comp.makeupDb = std::max(p.comp.makeupDb, 7.0f);
     p.comp.ratio = 4.0f; p.comp.thresholdDb = -24.0f; p.comp.makeupDb = 5.0f;
     p.saturation.on = true; p.saturation.driveDb = 3.0f; p.saturation.mix = 0.25f;
     p.output.targetLufs = -16.0f;

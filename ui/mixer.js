@@ -134,7 +134,7 @@ export default {
     });
 
     el.append(
-      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Mixer', 'Mixer')), h('p', {}, t('Média, Chat a tvůj mikrofon na jednom místě. ChatMix jedním tahem přelije hlasitost mezi hrou nebo hudbou a kamarády.', 'Media, Chat and your mic in one place. ChatMix shifts the balance between game or music and your friends in one move.')))),
+      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Mixer', 'Mixer')), h('p', {}, t('Jako SteelSeries Sonar: Média jsou hry, YouTube, Netflix a hudba, Chat je Discord nebo Teams. ChatMix jedním tahem přelije hlasitost mezi hrou a kamarády, Master ztlumí všechno.', 'Like SteelSeries Sonar: Media is games, YouTube, Netflix and music, Chat is Discord or Teams. ChatMix shifts the balance between the game and your friends in one move, Master turns everything down.')))),
       warn, grid, chatmix, h('div', { style: 'height:14px' }), guide);
     if (!store.state.mixer) store.state.mixer = { mediaDevice: '', chatDevice: '', mediaDb: 0, chatDb: 0, micDb: 0, masterDb: 0, chatMix: 0 };
     paint();

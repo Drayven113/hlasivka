@@ -34,6 +34,7 @@
 class AudioEngine : private juce::AudioIODeviceCallback
 {
 public:
+    static bool isVirtualDevice (const juce::String& name);  // VB-CABLE / Hlasivka / Voicemeeter endpoints
     struct Config
     {
         juce::String inputDevice, monitorDevice, broadcastDevice;  // empty = default (broadcast: "CABLE Input" if present)

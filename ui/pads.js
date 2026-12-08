@@ -6,14 +6,6 @@ import { t } from './i18n.js';
 // 16 pad colours: deep, desaturated tones that keep white text readable.
 const COLOURS = ['#4c66ee', '#7b6ff2', '#3fa3e3', '#ec5c86', '#6f98ff', '#9585f8', '#38b2c9', '#1b2550', '#8aa2ff', '#a78bfa', '#5eb1ef', '#f08aa8', '#2f3f8f', '#6366f1', '#22a6b3', '#c084fc'];
 
-// Built-in sounds (synthesized originals, see tools/gen_sounds.py). One click copies them onto the board.
-const LIBRARY = [
-  ['airhorn', t('Siréna (airhorn)', 'Air horn'), 'megaphone'], ['badumtss', 'Ba-dum-tss', 'drum'], ['applause', t('Potlesk', 'Applause'), 'hand-metal'],
-  ['sadtrombone', t('Smutný trombón', 'Sad trombone'), 'frown'], ['tada', t('Ta-dá', 'Ta-da'), 'party-popper'], ['crickets', t('Cvrčci (ticho)', 'Crickets'), 'moon'],
-  ['ding', t('Správně!', 'Correct!'), 'bell'], ['buzzer', t('Špatně!', 'Wrong!'), 'x'], ['boing', 'Boing', 'zap'], ['laser', t('Laser', 'Laser'), 'sparkle'],
-  ['drumroll', t('Vířivý buben', 'Drum roll'), 'drum'], ['scratch', t('Škrábnutí desky', 'Record scratch'), 'disc-3'], ['whoosh', 'Whoosh', 'wind'],
-  ['boom', 'Boom', 'flame'], ['suspense', t('Napětí', 'Suspense'), 'siren'],
-];
 
 export default {
   mount(el) {
@@ -79,12 +71,6 @@ export default {
       if (p) { e.preventDefault(); call('pads.play', { id: p.id }); }
     });
     store.on((what) => { if (what === 'state') render(); });
-    const library = h('div', { class: 'lib' }, ...LIBRARY.map(([id, name, icon]) => h('div', { class: 'libi', style: '--c:var(--blue)' },
-      h('span', { class: 'ic', html: ico(icon, 17) }), h('b', {}, name),
-      h('button', { class: 'btn small ghost', 'aria-label': t('Přidat ', 'Add ') + name, html: ico('plus', 16), onclick: async () => {
-        const r = await call('pads.addBuiltin', { id, name });
-        if (r.ok) { store.state.pads.push(r.pad); render(); toast('info', t('Přidáno: ', 'Added: ') + name); }
-      } }))));
     el.append(
       h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Soundboard'), h('p', {}, t('Zvuky do mikrofonu na jedno kliknutí nebo klávesu. Instant Replay uloží posledních 30 s toho, co slyší ostatní.', 'Sounds into your mic with one click or key. Instant Replay saves the last 30 s of what others hear.'))),
         h('div', { class: 'row' },
@@ -92,9 +78,10 @@ export default {
           h('button', { class: 'btn', onclick: () => call('pads.stopAll') }, t('Zastavit vše', 'Stop all')))),
       h('div', { class: 'card', style: 'margin-bottom:14px;max-width:420px' }, duck),
       grid,
-      h('h2', { style: 'margin:30px 0 6px' }, t('Knihovna zvuků', 'Sound library')),
-      h('p', { class: 'muted', style: 'margin-bottom:14px' }, t('Vlastní syntetizované zvuky Hlasivky, volně k použití. Plusem je přidáš na tabuli.', 'Hlasivka\'s own synthesized sounds, free to use. Add them to your board with the plus.')),
-      library);
+      h('div', { class: 'comingsoon', style: 'margin-top:26px' }, h('span', { class: 'chip' }, ico('sparkles', 14), t('Připravujeme', 'Coming soon')),
+        h('b', { style: 'font-size:17px' }, t('Knihovna zvuků', 'Sound library')),
+        h('p', { class: 'muted', style: 'font-size:14px' }, t('Brzy tu najdeš sadu skutečných nahraných zvuků na jedno kliknutí. Zatím si nahraj vlastní přes „+ Přidat zvuk“.',
+          'Soon you\'ll find a set of real recorded sounds here, one click away. For now add your own with "+ Add sound".'))));
     render();
   },
 };

@@ -1,10 +1,30 @@
-import { store, live, navigate } from './app.js';
+import { store, live, navigate, hearEffects } from './app.js';
 import { h, fmt, fader, toggle, select, NOTE } from './widgets.js';
 import { t } from './i18n.js';
 import { ico } from './icons.js';
 
 const E = () => store.params.effects;
-const ed = (fn) => store.edit((p) => fn(p.effects));
+// Effects only reach your ears with the monitor on "How others hear you", so switching one on moves the monitor there.
+const ed = (fn) => { store.edit((p) => fn(p.effects)); hearEffects(); };
+
+// Ready-made "models": one click sets the detailed sliders below.
+const AT_MODELS = [
+  ['natural', t('Přirozený', 'Natural'), (a) => { a.on = true; a.retuneMs = 60; a.amount = 0.8; a.humanize = 0.5; }],
+  ['pop', 'Pop', (a) => { a.on = true; a.retuneMs = 25; a.amount = 1; a.humanize = 0.25; }],
+  ['hard', t('Tvrdý (T-Pain)', 'Hard (T-Pain)'), (a) => { a.on = true; a.retuneMs = 0; a.amount = 1; a.humanize = 0; }],
+  ['subtle', t('Jemná korekce', 'Subtle fix'), (a) => { a.on = true; a.retuneMs = 120; a.amount = 0.6; a.humanize = 0.7; }],
+];
+const HARM_MODELS = [
+  ['third', t('Tercie', 'Third'), (h) => { h.on = true; h.voices[0] = { on: true, interval: 2, gainDb: -6 }; h.voices[1].on = false; }],
+  ['fifth', t('Kvinta', 'Fifth'), (h) => { h.on = true; h.voices[0] = { on: true, interval: 4, gainDb: -7 }; h.voices[1].on = false; }],
+  ['octave', t('Oktáva dolů', 'Octave down'), (h) => { h.on = true; h.voices[0] = { on: true, interval: -7, gainDb: -8 }; h.voices[1].on = false; }],
+  ['choir', t('Sbor', 'Choir'), (h) => { h.on = true; h.voices[0] = { on: true, interval: 2, gainDb: -8 }; h.voices[1] = { on: true, interval: 4, gainDb: -9 }; }],
+];
+function model(list, pick, label) {
+  return h('div', { class: 'field' }, h('span', {}, label),
+    h('div', { class: 'row', style: 'gap:6px' }, ...list.map(([, name, apply]) => h('button', { class: 'btn small', onclick: () => ed((e) => { apply(pick(e)); if (pick === pickHarm) e.autotune.on = true; }) }, name))));
+}
+const pickHarm = (e) => e.harmonizer;
 
 function card([title, ...icn], sub, onKey, ...body) {
   const sw = onKey ? toggle({ label: title + t(' zapnuto', ' on'), checked: onKey(), onChange: (v) => ed((e) => { onKey(e, v); }) }) : null;
@@ -37,6 +57,7 @@ export default {
     store.on(() => { key.value = String(E().autotune.key); scale.value = String(E().autotune.scale); });
     const autotune = card(['Autotune', 'music-2', 'var(--teal)'], t('Dotáhne tón k nejbližší notě ve stupnici. Rychlost 0 ms = robotický efekt.', 'Pulls each note to the nearest one in the scale. Speed 0 ms = the robotic effect.'), (e, v) => (e ? (e.autotune.on = v) : E().autotune.on),
       h('div', { class: 'row' }, big, h('div', { style: 'flex:1;display:grid;gap:6px' }, h('div', { class: 'cents', 'aria-hidden': 'true' }, needle), cents)),
+      model(AT_MODELS, (e) => e.autotune, t('Model', 'Model')),
       h('div', { class: 'row' }, h('label', { class: 'field' }, t('Tónina', 'Key'), key), h('label', { class: 'field' }, t('Stupnice', 'Scale'), scale)),
       fx(t('Rychlost dotažení', 'Retune speed'), () => E().autotune.retuneMs, (e, v) => (e.autotune.retuneMs = v), 0, 400, 1, fmt.ms, 40),
       fx(t('Síla', 'Amount'), () => E().autotune.amount, (e, v) => (e.autotune.amount = v), 0, 1, 0.01, fmt.pct, 1),
@@ -52,6 +73,7 @@ export default {
       fx(t('Interval (stupně)', 'Interval (steps)'), () => E().harmonizer.voices[i].interval, (e, v) => (e.harmonizer.voices[i].interval = Math.round(v)), -7, 7, 1, (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v)), 2),
       fx(t('Hlasitost', 'Volume'), () => E().harmonizer.voices[i].gainDb, (e, v) => (e.harmonizer.voices[i].gainDb = v), -24, 0, 0.5, fmt.db, -6));
     const harm = card([t('Harmonizér', 'Harmonizer'), 'layers-plus', 'var(--blue)'], t('Přidá druhé hlasy podle tóniny z Autotune (třeba +2 = tercie).', 'Adds backing voices in the Autotune key (+2 = a third).'), (e, v) => (e ? (e.harmonizer.on = v) : E().harmonizer.on),
+      model(HARM_MODELS, pickHarm, t('Styl', 'Style')),
       h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(200px,1fr))' }, voice(0), voice(1)));
 
     const rtype = select([['0', t('Pokoj', 'Room')], ['1', t('Sál', 'Hall')], ['2', 'Plate']], String(E().reverb.type), (v) => ed((e) => { e.reverb.type = +v; }), t('Typ dozvuku', 'Reverb type'));

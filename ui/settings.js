@@ -38,7 +38,8 @@ export default {
         h('p', { class: 'note' }, t('Používá se: ', 'In use: ') + (sel.broadcastResolved || t('nic', 'nothing')) + ' · ' + (lat.deviceType || '') + ' · ' + (lat.sampleRate ? fmt.num(lat.sampleRate / 1000, 0) + ' kHz' : '') + (lat.bufferSamples ? ' · buffer ' + lat.bufferSamples : '') + (lat.denoiserActive === false ? t(' · AI odšumění neběží (potřebuje 48 kHz)', ' · AI noise removal is off (needs 48 kHz)') : '')),
         h('label', { class: 'opt' }, toggle({ label: t('Režim nízké latence', 'Low-latency mode'), checked: sel.lowLatency, onChange: async (v) => { const r = await call('setLowLatency', { on: v }); if (r.ok) store.setState(r.state); } }),
           h('span', {}, h('b', {}, t('Režim nízké latence', 'Low-latency mode')), h('br'), h('span', { class: 'note' }, t('WASAPI exclusive: nejmenší zpoždění odposlechu, ale mikrofon a sluchátka pak nemůže používat jiná aplikace.', 'WASAPI exclusive: the lowest monitor delay, but no other app can use the mic and headphones meanwhile.')))),
-        h('button', { class: 'btn', style: 'justify-self:start', onclick: async () => { const r = await call('system.repairAudio'); if (r.ok) { toast('info', r.messageCs || t('Zařízení znovu otevřena.', 'Devices reopened.')); store.refresh(); } } }, t('Opravit zvuk', 'Fix audio')));
+        h('button', { class: 'btn', style: 'justify-self:start', onclick: async () => { const r = await call('system.repairAudio'); if (r.ok) { toast('info', r.messageCs || t('Zařízení znovu otevřena.', 'Devices reopened.')); store.refresh(); } } }, t('Opravit zvuk', 'Fix audio')),
+        h('p', { class: 'note' }, t('Najde tvůj skutečný mikrofon a sluchátka (ne virtuální kabely), přepne do sdíleného režimu a znovu připojí Hlasivka Mic.', 'Finds your real mic and headphones (not virtual cables), switches to shared mode and reconnects Hlasivka Mic.')));
     }
     async function apply(a) { const r = await call('setDevices', a); if (r.ok) store.setState(r.state); }
 
@@ -58,10 +59,10 @@ export default {
         ok ? h('div', { class: 'report good' }, t('Virtuální mikrofon běží. Hlasivka do něj posílá upravený hlas.', 'The virtual mic is running. Hlasivka sends your processed voice into it.'))
           : h('div', { class: 'report bad' }, t('Virtuální mikrofon chybí. Bez něj ostatní aplikace upravený hlas neuslyší.', 'The virtual mic is missing. Without it other apps can\'t hear your processed voice.')),
         h('div', { class: 'row' },
-          h('button', { class: 'btn ' + (ok ? '' : 'primary'), onclick: () => installCable(false) }, ico('download', 18), ok ? t('Přeinstalovat a přejmenovat', 'Reinstall and rename') : t('Nastavit automaticky', 'Set up automatically')),
-          h('button', { class: 'btn ghost', onclick: () => installCable(true) }, t('+ Média a Chat (A+B)', '+ Media and Chat (A+B)'))),
-        h('p', { class: 'note' }, t('Stáhne oficiální VB-CABLE z vb-audio.com, nainstaluje ho a přejmenuje na „Hlasivka Mic“. Windows se jednou zeptá na oprávnění a na ovladač, obojí potvrď.',
-          'Downloads the official VB-CABLE from vb-audio.com, installs it and renames it to "Hlasivka Mic". Windows asks once for permission and once about the driver; confirm both.')),
+          h('button', { class: 'btn ' + (ok ? '' : 'primary'), onclick: () => installCable(false) }, ico('download', 18), ok ? t('Opravit virtuální mikrofon', 'Repair the virtual mic') : t('Nastavit automaticky', 'Set up automatically')),
+          h('button', { class: 'btn ghost', onclick: () => installCable(true) }, t('Přidat kanály pro Mixer', 'Add Mixer channels'))),
+        h('p', { class: 'note' }, t('Hlasivka stáhne oficiální VB-CABLE, nainstaluje ho a ve Windows ho uvidíš jako „Hlasivka Mic“. „Přidat kanály pro Mixer“ přidá i „Hlasivka Media“ a „Hlasivka Chat“. Windows se zeptá na oprávnění a ovladač, obojí potvrď.',
+          'Hlasivka downloads the official VB-CABLE, installs it and Windows shows it as "Hlasivka Mic". "Add Mixer channels" also adds "Hlasivka Media" and "Hlasivka Chat". Windows asks for permission and about the driver; confirm both.')),
         h('h3', {}, t('Discord', 'Discord')),
         h('ol', { class: 'guide' }, h('li', {}, t('Discord → Nastavení → ', 'Discord → Settings → '), h('b', {}, t('Hlas a video', 'Voice & Video')), '.'), h('li', {}, t('Vstupní zařízení: ', 'Input device: '), h('b', {}, 'Hlasivka Mic'), '.'),
           h('li', {}, t('Vypni v Discordu ', 'Turn off Discord\'s '), h('b', {}, t('potlačení šumu, echo cancellation a automatické zesílení', 'noise suppression, echo cancellation and automatic gain')), t(', Hlasivka to dělá líp.', ', Hlasivka does it better.')),

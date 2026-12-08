@@ -1,7 +1,6 @@
 #include "Bridge.h"
 #include "I18n.h"
 #include "CableSetup.h"
-#include "HlasSoundsData.h"
 
 #include <cmath>
 #include <hlas/json.h>
@@ -847,24 +846,6 @@ void Bridge::registerMethods()
         for (auto& p : eng.soundboard().pads()) if (p.id == id) put (o, "pad", padVar (p));
         return o;
     };
-    // Built-in sound: unpack the embedded WAV into the sounds folder (once), then add it like a user file.
-    sync["pads.addBuiltin"] = [this] (const var& a)
-    {
-        const auto id = getStr (a, "id");
-        for (int i = 0; i < HlasSoundsData::namedResourceListSize; ++i)
-        {
-            if (juce::String (HlasSoundsData::originalFilenames[i]) != id + ".wav") continue;
-            int size = 0;
-            const auto* data = HlasSoundsData::getNamedResource (HlasSoundsData::namedResourceList[i], size);
-            const auto dest = store.soundsDir().getChildFile ("builtin-" + id + ".wav");
-            if (! dest.existsAsFile() && ! dest.replaceWithData (data, (size_t) size))
-                return fail ("write_failed", T ("Zvuk se nepodařilo uložit.", "Could not save the sound."));
-            auto args = newObj();
-            put (args, "filePath", dest.getFullPathName()); put (args, "name", getStr (a, "name", id));
-            return sync["pads.add"] (args);
-        }
-        return fail ("not_found", T ("Zvuk neexistuje.", "The sound does not exist."));
-    };
     sync["pads.update"] = [this] (const var& a)
     {
         const auto id = getStr (a, "id");
@@ -1026,9 +1007,14 @@ void Bridge::registerMethods()
     };
     sync["system.repairAudio"] = [this] (const var&)
     {
-        auto r = sync["setDevices"] (newObj());  // reopen with the current selection, re-resolving CABLE Input
+        // A virtual cable picked as mic or headphones is the usual cause of silence or echo: fall back to real devices.
+        if (AudioEngine::isVirtualDevice (settings.inputDevice)) settings.inputDevice = {};
+        if (AudioEngine::isVirtualDevice (settings.monitorDevice)) settings.monitorDevice = {};
+        if (! AudioEngine::isVirtualDevice (settings.broadcastDevice)) settings.broadcastDevice = {};  // re-detect the cable
+        settings.lowLatency = false;  // shared mode always opens; exclusive is opt-in
+        auto r = sync["setDevices"] (newObj());
         if (r.getDynamicObject() != nullptr && (bool) r["ok"])
-            put (r, "messageCs", eng.vbCableDetected() ? T ("Zařízení znovu otevřena, VB-CABLE nalezen.", "Devices reopened, VB-CABLE found.") : T ("Zařízení znovu otevřena. VB-CABLE nenalezen, nainstaluj ho z vb-cable.com.", "Devices reopened. VB-CABLE not found, install it from vb-cable.com."));
+            put (r, "messageCs", eng.vbCableDetected() ? T ("Hotovo: mikrofon a sluchátka jsou skutečná zařízení a virtuální mikrofon Hlasivka Mic běží.", "Done: your real mic and headphones are in use and the Hlasivka Mic virtual mic is running.") : T ("Mikrofon a sluchátka jsou nastavené, ale virtuální mikrofon chybí. Nastav ho tlačítkem výš.", "Mic and headphones are set, but the virtual mic is missing. Set it up with the button above."));
         return r;
     };
 

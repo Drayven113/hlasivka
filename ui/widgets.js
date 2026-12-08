@@ -182,3 +182,45 @@ export function knob({ label, min, max, step = 0.1, value, def = value, format =
   el.getValue = () => cur;
   return el;
 }
+
+// Native <select> popups can't be themed in WebView2, so every select gets a themed dropdown in front of it.
+// The real <select> stays (hidden) as the source of truth: views keep using .value, options and 'change' as before.
+const enhanced = new Set();
+let openList = null;
+const closeList = () => { if (openList) { openList.remove(); openList = null; } };
+addEventListener('mousedown', (e) => { if (openList && !openList.contains(e.target) && !e.target.closest('.dd')) closeList(); }, true);
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeList(); });
+addEventListener('blur', closeList);
+addEventListener('scroll', closeList, true);
+
+function enhance(sel) {
+  if (sel.dataset.dd) return;
+  sel.dataset.dd = '1';
+  const label = h('span', {});
+  const btn = h('button', { type: 'button', 'aria-haspopup': 'listbox', 'aria-label': sel.getAttribute('aria-label') || '' }, label, h('i', { html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' }));
+  const wrap = h('div', { class: 'dd', style: sel.style.cssText }, btn);
+  sel.style.display = 'none';
+  sel.after(wrap);
+  const sync = () => { const o = sel.options[sel.selectedIndex]; const tx = o ? o.textContent : ''; if (label.textContent !== tx) label.textContent = tx; btn.disabled = sel.disabled; };
+  sel.addEventListener('change', sync);
+  new MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true });
+  sel._ddSync = sync;
+  enhanced.add(sel);
+  sync();
+  btn.addEventListener('click', () => {
+    if (openList) { closeList(); return; }
+    const r = btn.getBoundingClientRect();
+    const list = h('div', { class: 'ddlist', role: 'listbox' }, ...[...sel.options].map((o, i) => h('button', { type: 'button', role: 'option', 'aria-selected': String(i === sel.selectedIndex),
+      onclick: () => { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); sync(); closeList(); btn.focus(); } }, o.textContent)));
+    document.body.append(list);
+    const below = innerHeight - r.bottom - 8, h0 = Math.min(list.scrollHeight, 320);
+    list.style.left = Math.min(r.left, innerWidth - Math.max(r.width, 200) - 8) + 'px';
+    list.style.minWidth = r.width + 'px';
+    list.style.top = (below >= h0 || below > r.top ? r.bottom + 6 : r.top - h0 - 6) + 'px';
+    openList = list;
+    (list.querySelector('[aria-selected=true]') || list.firstChild)?.focus();
+  });
+}
+// Programmatic `select.value = x` fires no event, so labels are re-synced on a light timer.
+setInterval(() => enhanced.forEach((s) => (s.isConnected ? s._ddSync() : enhanced.delete(s))), 250);
+new MutationObserver(() => document.querySelectorAll('select:not([data-dd])').forEach(enhance)).observe(document.documentElement, { childList: true, subtree: true });
