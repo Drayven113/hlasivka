@@ -128,6 +128,28 @@ struct GlobalHotkeys::Impl : private juce::Timer
     }
 };
 
+void GlobalHotkeys::beginWindowDrag (void* h)
+{
+    auto hwnd = GetAncestor ((HWND) h, GA_ROOT);
+    ReleaseCapture();
+    SendMessageW (hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+}
+
+void GlobalHotkeys::roundCorners (void* h)
+{
+    // DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2); loaded dynamically (Win11+ only).
+    using Fn = HRESULT (WINAPI*) (HWND, DWORD, LPCVOID, DWORD);
+    if (auto dwm = LoadLibraryW (L"dwmapi.dll"))
+    {
+        if (auto fn = (Fn) GetProcAddress (dwm, "DwmSetWindowAttribute"))
+        {
+            const int pref = 2;
+            fn (GetAncestor ((HWND) h, GA_ROOT), 33, &pref, sizeof (pref));
+        }
+        FreeLibrary (dwm);
+    }
+}
+
 GlobalHotkeys::GlobalHotkeys() : impl (std::make_unique<Impl>()) {}
 GlobalHotkeys::~GlobalHotkeys() = default;
 bool GlobalHotkeys::supported() { return true; }
@@ -143,6 +165,8 @@ void GlobalHotkeys::clear() { impl->apply ({}, {}); }
 #else
 
 struct GlobalHotkeys::Impl {};
+void GlobalHotkeys::beginWindowDrag (void*) {}
+void GlobalHotkeys::roundCorners (void*) {}
 GlobalHotkeys::GlobalHotkeys() = default;
 GlobalHotkeys::~GlobalHotkeys() = default;
 bool GlobalHotkeys::supported() { return false; }

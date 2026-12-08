@@ -14,6 +14,7 @@ void Denoiser::prepare(double sampleRate, int maxBlock) {
   spectral_.prepare(sampleRate, maxBlock);
   in_.assign(kFrame, 0.0f);
   wet_.assign(kFrame, 0.0f);
+  dryPrev_.assign(kFrame, 0.0f);
   int cap = 1;
   while (cap < 2 * kFrame + maxBlock + 1) cap <<= 1;  // FIFO never holds more than latency + block + frame
   ring_.assign(static_cast<size_t>(cap), 0.0f);
@@ -30,6 +31,7 @@ void Denoiser::reset() {
   spectral_.reset();
   amountCur_ = amount_;
   std::fill(in_.begin(), in_.end(), 0.0f);
+  std::fill(dryPrev_.begin(), dryPrev_.end(), 0.0f);
   inCount_ = 0;
   rHead_ = rTail_ = 0;
   for (int i = 0; i < kFrame; ++i) ring_[rTail_++ & rMask_] = 0.0f;  // latency prefill
@@ -49,9 +51,10 @@ void Denoiser::processFrame() {
   amountCur_ = amount_;
   for (int i = 0; i < kFrame; ++i) {
     const float a = a0 + da * (i + 1);
-    ring_[rTail_] = (a * wet_[i] + (1.0f - a) * in_[i]) * s;  // dry is the same frame: already aligned
+    ring_[rTail_] = (a * wet_[i] + (1.0f - a) * dryPrev_[i]) * s;  // mixing the same frame would comb-filter (robotic)
     rTail_ = (rTail_ + 1) & rMask_;
   }
+  std::copy(in_.begin(), in_.end(), dryPrev_.begin());
 }
 
 void Denoiser::process(float* data, int n) {

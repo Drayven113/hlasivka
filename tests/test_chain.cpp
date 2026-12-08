@@ -65,7 +65,7 @@ TEST(chain_latency_matches_impulse_delay) {
   c.prepare(kSr, 480);
   c.setParams(allOff());
   const int lat = c.latencySamples();
-  CHECK(lat == 992 + 15 + 96);  // effects off: the rack adds no latency
+  CHECK(lat == 1472 + 15 + 96);  // effects off: the rack adds no latency
   std::vector<float> x(8000, 0.0f);
   x[1000] = 0.5f;
   run(c, x, 480);

@@ -26,6 +26,10 @@ public:
     // Parses "Ctrl+Alt+Shift+X" into Windows modifier flags + virtual key. Exposed for the selftest. Returns false if invalid.
     static bool parse (const juce::String& key, unsigned& modifiers, unsigned& vk);
 
+    // Window helpers for the frameless main window (Windows only; no-ops elsewhere).
+    static void beginWindowDrag (void* nativeHandle);  // hand the current mouse press to the OS title-bar drag
+    static void roundCorners (void* nativeHandle);     // Windows 11 rounded corners + shadow
+
     struct Impl;
 private:
     std::unique_ptr<Impl> impl;

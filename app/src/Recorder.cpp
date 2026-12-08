@@ -1,4 +1,5 @@
 #include "Recorder.h"
+#include "I18n.h"
 
 namespace
 {
@@ -120,7 +121,7 @@ bool Recorder::saveReplay (const juce::File& wav, juce::String& errorCs)
     }
     if (data.empty())
     {
-        errorCs = "Zatím není co uložit, záznam je prázdný.";
+        errorCs = T ("Zatím není co uložit, záznam je prázdný.", "Nothing to save yet, the recording is empty.");
         return false;
     }
     wav.getParentDirectory().createDirectory();
@@ -132,12 +133,12 @@ bool Recorder::saveReplay (const juce::File& wav, juce::String& errorCs)
                                                     : nullptr;
     if (w == nullptr)
     {
-        errorCs = "Soubor se nepodařilo vytvořit: " + wav.getFullPathName();
+        errorCs = T ("Soubor se nepodařilo vytvořit: ", "Could not create the file: ") + wav.getFullPathName();
         return false;
     }
     const float* ch[1] = { data.data() };
     const bool ok = w->writeFromFloatArrays (ch, 1, static_cast<int> (data.size()));
     w.reset();
-    if (! ok) errorCs = "Zápis souboru selhal.";
+    if (! ok) errorCs = T ("Zápis souboru selhal.", "Writing the file failed.");
     return ok;
 }

@@ -1,4 +1,6 @@
 #include "Bridge.h"
+#include "I18n.h"
+#include "CableSetup.h"
 
 #include <cmath>
 #include <hlas/json.h>
@@ -75,10 +77,18 @@ var metricsVar (const hlas::Measurements& m)
 }  // namespace
 
 // ---------------------------------------------------------------- lifecycle
+void Bridge::applyLanguage()
+{
+    const auto lang = settings.language.isNotEmpty() ? settings.language
+                                                      : juce::SystemStats::getUserLanguage().substring (0, 2).toLowerCase();
+    hlas::gEnglish = lang != "cs" && lang != "sk";
+}
+
 Bridge::Bridge (Options o) : store (o.dataDir), openDevices (o.openDevices)
 {
-    store.ensureDefaultProfiles();
     settings = store.loadSettings();
+    applyLanguage();
+    store.ensureDefaultProfiles();
     history = store.loadHistory();
     bests = store.loadBests();
     baseline = store.loadBaseline();
@@ -90,7 +100,7 @@ Bridge::Bridge (Options o) : store (o.dataDir), openDevices (o.openDevices)
     for (auto cfg : store.loadPads())
     {
         juce::String err;
-        if (! juce::File (cfg.file).existsAsFile()) { toast ("warn", "Zvuk \"" + cfg.name + "\" už neexistuje, odebírám ho z tabule."); continue; }
+        if (! juce::File (cfg.file).existsAsFile()) { toast ("warn", T ("Zvuk \"", "Sound \"") + cfg.name + T ("\" už neexistuje, odebírám ho z tabule.", "\" no longer exists, removing it from the board.")); continue; }
         eng.soundboard().add (cfg, false, err);
     }
     persistPads();
@@ -247,6 +257,7 @@ var Bridge::settingsVar() const
     put (s, "mute", mute); put (s, "bypass", bypass); put (s, "firstRun", settings.firstRun);
     put (s, "hotkeys", settings.hotkeys);
     put (s, "autostart", settings.autostart); put (s, "tray", settings.trayOnClose); put (s, "globalHotkeys", settings.globalHotkeys);
+    put (s, "language", settings.language); put (s, "lang", hlas::gEnglish.load() ? "en" : "cs");
     return s;
 }
 
@@ -280,7 +291,7 @@ var Bridge::stateVar()
     auto s = okVar();
     put (s, "version", juce::String (hlas::versionString()));
     put (s, "running", in.running);
-    put (s, "vbcableDetected", eng.vbCableDetected());
+    put (s, "vbcableDetected", eng.vbCableDetected()); put (s, "cableAutoInstall", CableSetup::supported());
     auto d = newObj();
     put (d, "types", strArray (eng.deviceTypes())); put (d, "currentType", eng.currentType());
     put (d, "inputs", strArray (eng.inputNames())); put (d, "outputs", strArray (eng.outputNames()));
@@ -321,7 +332,7 @@ void Bridge::runAction (const juce::String& action)
     else if (action == "ab") run ("setBypass", o ("on", ! bypass));
     else if (action == "stopAll") run ("pads.stopAll", newObj());
     else if (action == "replay")
-        call ("replay.save", newObj(), [this] (const var& r) { if ((bool) r["ok"]) toast ("info", "Uloženo posledních 30 s: " + juce::File (r["path"].toString()).getFileName()); });
+        call ("replay.save", newObj(), [this] (const var& r) { if ((bool) r["ok"]) toast ("info", T ("Uloženo posledních 30 s: ", "Saved the last 30 s: ") + juce::File (r["path"].toString()).getFileName()); });
     else if (action == "nextProfile")
     {
         const auto list = store.listProfiles();
@@ -384,7 +395,7 @@ void Bridge::call (const juce::String& method, const var& args, Done done)
         it->second (args, std::move (done));
         return;
     }
-    done (fail ("unknown_method", "Neznámá metoda: " + method));
+    done (fail ("unknown_method", T ("Neznámá metoda: ", "Unknown method: ") + method));
 }
 
 juce::var Bridge::coachFinish (const juce::String& ex, double target, const std::vector<hlas::PitchFrame>& tr)
@@ -526,7 +537,7 @@ void Bridge::registerMethods()
     sync["setParams"] = [this] (const var& a)
     {
         hlas::ChainParams p;
-        if (! paramsFromVar (a["params"], p)) return fail ("bad_args", "Neplatné parametry zvuku.");
+        if (! paramsFromVar (a["params"], p)) return fail ("bad_args", T ("Neplatné parametry zvuku.", "Invalid sound parameters."));
         current.profile.params = p;
         eng.setParams (p);
         dirty = true;
@@ -552,6 +563,12 @@ void Bridge::registerMethods()
         if (has (a, "duckDb")) { settings.duckDb = juce::jlimit (-30.0f, 0.0f, static_cast<float> (getNum (a, "duckDb", -8))); eng.soundboard().setDuckDb (settings.duckDb); }
         if (has (a, "hotkeys") && a["hotkeys"].getDynamicObject() != nullptr) settings.hotkeys = a["hotkeys"];
         if (has (a, "firstRun")) settings.firstRun = getBool (a, "firstRun", true);
+        if (has (a, "language"))
+        {
+            const auto l = getStr (a, "language");
+            settings.language = (l == "cs" || l == "en") ? l : juce::String();
+            applyLanguage();
+        }
         saveSettings();
         if (has (a, "hotkeys") && onSystemSettingsChanged) onSystemSettingsChanged();
         auto o = okVar();
@@ -564,14 +581,14 @@ void Bridge::registerMethods()
     sync["profiles.load"] = [this] (const var& a)
     {
         StoredProfile sp;
-        if (! store.loadProfile (getStr (a, "id"), sp)) return fail ("not_found", "Profil se nepodařilo načíst.");
+        if (! store.loadProfile (getStr (a, "id"), sp)) return fail ("not_found", T ("Profil se nepodařilo načíst.", "Could not load the scene."));
         activate (sp);
         auto o = okVar(); put (o, "profile", profileVar (current));
         return o;
     };
     sync["profiles.save"] = [this] (const var&)
     {
-        if (! store.saveProfile (current)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        if (! store.saveProfile (current)) return fail ("write_failed", T ("Profil se nepodařilo uložit.", "Could not save the scene."));
         dirty = false;
         auto o = okVar(); put (o, "profile", profileVar (current));
         return o;
@@ -579,13 +596,13 @@ void Bridge::registerMethods()
     sync["profiles.saveAs"] = [this] (const var& a)
     {
         const auto name = getStr (a, "name").trim();
-        if (name.isEmpty()) return fail ("bad_args", "Zadej název profilu.");
+        if (name.isEmpty()) return fail ("bad_args", T ("Zadej název profilu.", "Enter a scene name."));
         StoredProfile sp = current;
         sp.profile.name = name.toStdString();
         sp.profile.kind = kindFrom (getStr (a, "kind"), sp.profile.kind);
         sp.profile.createdIso = Storage::nowIso().toStdString();
         sp.id = store.uniqueIdForName (name);
-        if (! store.saveProfile (sp)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        if (! store.saveProfile (sp)) return fail ("write_failed", T ("Profil se nepodařilo uložit.", "Could not save the scene."));
         activate (sp);
         auto o = okVar(); put (o, "profile", profileVar (current));
         return o;
@@ -593,7 +610,7 @@ void Bridge::registerMethods()
     sync["profiles.delete"] = [this] (const var& a)
     {
         const auto id = getStr (a, "id");
-        if (! store.deleteProfile (id)) return fail ("not_found", "Profil se nepodařilo smazat.");
+        if (! store.deleteProfile (id)) return fail ("not_found", T ("Profil se nepodařilo smazat.", "Could not delete the scene."));
         if (id == current.id)
         {
             store.ensureDefaultProfiles();  // never leave the app without any profile
@@ -607,11 +624,11 @@ void Bridge::registerMethods()
     {
         const auto id = getStr (a, "id"), name = getStr (a, "name").trim();
         StoredProfile sp;
-        if (name.isEmpty() || ! store.loadProfile (id, sp)) return fail ("bad_args", "Profil nelze přejmenovat.");
+        if (name.isEmpty() || ! store.loadProfile (id, sp)) return fail ("bad_args", T ("Profil nelze přejmenovat.", "The scene can't be renamed."));
         sp.profile.name = name.toStdString();
         const bool sameStem = juce::File::createLegalFileName (name).trim() == id;
         if (! sameStem) sp.id = store.uniqueIdForName (name);
-        if (! store.saveProfile (sp)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        if (! store.saveProfile (sp)) return fail ("write_failed", T ("Profil se nepodařilo uložit.", "Could not save the scene."));
         if (sp.id != id) store.deleteProfile (id);
         if (id == current.id) { current.id = sp.id; current.profile.name = sp.profile.name; settings.currentProfileId = sp.id; saveSettings(); }
         auto o = okVar(); put (o, "profile", profileVar (sp));
@@ -620,14 +637,14 @@ void Bridge::registerMethods()
     sync["profiles.exportPath"] = [this] (const var& a)
     {
         const auto f = store.profileFile (getStr (a, "id"));
-        if (! f.existsAsFile()) return fail ("not_found", "Profil neexistuje.");
+        if (! f.existsAsFile()) return fail ("not_found", T ("Scéna neexistuje.", "The scene does not exist."));
         auto o = okVar(); put (o, "path", f.getFullPathName());
         return o;
     };
     sync["profiles.import"] = [this] (const var& a)
     {
         StoredProfile sp;
-        if (! store.importProfile (juce::File (getStr (a, "path")), sp)) return fail ("bad_file", "Soubor není platný profil Hlasivky.");
+        if (! store.importProfile (juce::File (getStr (a, "path")), sp)) return fail ("bad_file", T ("Soubor není platný profil Hlasivky.", "The file isn't a valid Hlasivka scene."));
         auto o = okVar(); put (o, "profile", profileVar (sp));
         return o;
     };
@@ -636,7 +653,7 @@ void Bridge::registerMethods()
     {
         const auto kind = getStr (a, "kind", "audio");
         const bool profile = kind == "profile";
-        chooser = std::make_unique<juce::FileChooser> (profile ? "Vyber profil" : "Vyber zvukový soubor", juce::File(),
+        chooser = std::make_unique<juce::FileChooser> (profile ? T ("Vyber profil", "Pick a scene") : T ("Vyber zvukový soubor", "Pick a sound file"), juce::File(),
                                                        profile ? "*.json" : "*.wav;*.mp3;*.flac;*.ogg");
         auto flag = alive;
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -665,8 +682,8 @@ void Bridge::registerMethods()
     sync["calib.startStep"] = [this] (const var& a)
     {
         const int idx = stepIndex (a["step"]);
-        if (! calibActive || idx < 0) return fail ("bad_state", "Nejdřív spusť kalibraci.");
-        if (openDevices && ! eng.info().running) return fail ("no_audio", "Mikrofon neběží, zkontroluj zvuková zařízení.");
+        if (! calibActive || idx < 0) return fail ("bad_state", T ("Nejdřív spusť kalibraci.", "Start the calibration first."));
+        if (openDevices && ! eng.info().running) return fail ("no_audio", T ("Mikrofon neběží, zkontroluj zvuková zařízení.", "The mic isn't running, check your audio devices."));
         calibrator.clearStep (static_cast<hlas::CalibStep> (idx));
         calibStep = idx;
         eng.recorder().beginCapture();
@@ -675,7 +692,7 @@ void Bridge::registerMethods()
     };
     async["calib.stopStep"] = [this] (const var&, Done done)
     {
-        if (! calibActive || calibStep < 0 || ! eng.recorder().capturing()) { done (fail ("bad_state", "Žádný krok se nenahrává.")); return; }
+        if (! calibActive || calibStep < 0 || ! eng.recorder().capturing()) { done (fail ("bad_state", T ("Žádný krok se nenahrává.", "No step is recording."))); return; }
         const int idx = calibStep;
         calibStep = -1;
         auto samples = std::make_shared<std::vector<float>> (eng.recorder().endCapture());
@@ -701,7 +718,7 @@ void Bridge::registerMethods()
     };
     async["calib.compute"] = [this] (const var&, Done done)
     {
-        if (! calibActive) { done (fail ("bad_state", "Nejdřív spusť kalibraci.")); return; }
+        if (! calibActive) { done (fail ("bad_state", T ("Nejdřív spusť kalibraci.", "Start the calibration first."))); return; }
         auto res = std::make_shared<hlas::CalibrationResult>();
         runBg ([this, res] { *res = calibrator.compute(); },
               [this, res, done]
@@ -720,7 +737,7 @@ void Bridge::registerMethods()
     };
     sync["calib.apply"] = [this] (const var& a)
     {
-        if (! hasCalibResult) return fail ("bad_state", "Kalibrace ještě nemá výsledek.");
+        if (! hasCalibResult) return fail ("bad_state", T ("Kalibrace ještě nemá výsledek.", "The calibration has no result yet."));
         const auto name = getStr (a, "name", "Kalibrace").trim();
         StoredProfile sp;
         sp.profile.name = (name.isEmpty() ? juce::String ("Kalibrace") : name).toStdString();
@@ -734,7 +751,7 @@ void Bridge::registerMethods()
         sp.profile.createdIso = Storage::nowIso().toStdString();
         sp.noiseProfile = calibResult.noiseProfile;
         sp.id = store.uniqueIdForName (juce::String::fromUTF8 (sp.profile.name.c_str()));
-        if (! store.saveProfile (sp)) return fail ("write_failed", "Profil se nepodařilo uložit.");
+        if (! store.saveProfile (sp)) return fail ("write_failed", T ("Profil se nepodařilo uložit.", "Could not save the scene."));
         activate (sp);
         calibActive = false;
         auto o = okVar(); put (o, "profile", profileVar (current));
@@ -751,7 +768,7 @@ void Bridge::registerMethods()
     // ---- coach
     sync["coach.start"] = [this] (const var& a)
     {
-        if (openDevices && ! eng.info().running) return fail ("no_audio", "Mikrofon neběží, zkontroluj zvuková zařízení.");
+        if (openDevices && ! eng.info().running) return fail ("no_audio", T ("Mikrofon neběží, zkontroluj zvuková zařízení.", "The mic isn't running, check your audio devices."));
         coachExercise = getStr (a, "exercise");
         coachTarget = getNum (a, "targetMidi", 0.0);
         if (coachExercise.isEmpty()) return fail ("bad_args", "Chybí cvičení.");
@@ -810,12 +827,12 @@ void Bridge::registerMethods()
     sync["pads.add"] = [this] (const var& a)
     {
         const juce::File src (getStr (a, "filePath"));
-        if (! src.existsAsFile()) return fail ("not_found", "Soubor neexistuje.");
+        if (! src.existsAsFile()) return fail ("not_found", T ("Soubor neexistuje.", "The file does not exist."));
         juce::File dest = src;
         if (! src.isAChildOf (store.soundsDir()))
         {
             dest = store.soundsDir().getNonexistentChildFile (src.getFileNameWithoutExtension(), src.getFileExtension(), false);
-            if (! src.copyFileTo (dest)) return fail ("copy_failed", "Soubor se nepodařilo zkopírovat do složky aplikace.");
+            if (! src.copyFileTo (dest)) return fail ("copy_failed", T ("Soubor se nepodařilo zkopírovat do složky aplikace.", "Could not copy the file into the app folder."));
         }
         PadConfig cfg;
         cfg.file = dest.getFullPathName();
@@ -846,14 +863,14 @@ void Bridge::registerMethods()
             auto o = okVar(); put (o, "pad", padVar (n));
             return o;
         }
-        return fail ("not_found", "Pad neexistuje.");
+        return fail ("not_found", T ("Zvuk neexistuje.", "The sound does not exist."));
     };
     sync["pads.remove"] = [this] (const var& a)
     {
         const auto id = getStr (a, "id");
         juce::File file;
         for (auto& p : eng.soundboard().pads()) if (p.id == id) file = juce::File (p.file);
-        if (! eng.soundboard().remove (id)) return fail ("not_found", "Pad neexistuje.");
+        if (! eng.soundboard().remove (id)) return fail ("not_found", T ("Zvuk neexistuje.", "The sound does not exist."));
         bool shared = false;
         for (auto& p : eng.soundboard().pads()) shared = shared || juce::File (p.file) == file;
         if (! shared && file.isAChildOf (store.soundsDir())) file.deleteFile();
@@ -861,7 +878,7 @@ void Bridge::registerMethods()
         auto o = okVar(); put (o, "pads", padsVar());
         return o;
     };
-    sync["pads.play"] = [this] (const var& a) { return eng.soundboard().play (getStr (a, "id")) ? okVar() : fail ("not_found", "Pad neexistuje."); };
+    sync["pads.play"] = [this] (const var& a) { return eng.soundboard().play (getStr (a, "id")) ? okVar() : fail ("not_found", T ("Zvuk neexistuje.", "The sound does not exist.")); };
     sync["pads.stopAll"] = [this] (const var&) { eng.soundboard().stopAll(); return okVar(); };
 
     // ---- misc
@@ -884,7 +901,7 @@ void Bridge::registerMethods()
     // ---- sound test (record raw + processed, play back either, compare)
     sync["test.record"] = [this] (const var& a)
     {
-        if (openDevices && ! eng.info().running) return fail ("no_audio", "Mikrofon neběží, zkontroluj zvuková zařízení.");
+        if (openDevices && ! eng.info().running) return fail ("no_audio", T ("Mikrofon neběží, zkontroluj zvuková zařízení.", "The mic isn't running, check your audio devices."));
         eng.testRecord (juce::jlimit (1.0, 15.0, getNum (a, "seconds", 8)));
         return okVar();
     };
@@ -900,7 +917,7 @@ void Bridge::registerMethods()
     };
     sync["test.analyze"] = [this] (const var&)
     {
-        if (eng.testState() != AudioEngine::testIdle || eng.testLengthS() <= 0.2) return fail ("no_take", "Nejdřív nahraj ukázku.");
+        if (eng.testState() != AudioEngine::testIdle || eng.testLengthS() <= 0.2) return fail ("no_take", T ("Nejdřív nahraj ukázku.", "Record a take first."));
         const auto n = static_cast<size_t> (eng.testLengthS() * eng.sampleRate());
         const auto frame = static_cast<size_t> (0.02 * eng.sampleRate());
         auto analyze = [&] (const std::vector<float>& x)
@@ -967,13 +984,13 @@ void Bridge::registerMethods()
         const juce::String key = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Hlasivka";
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
         const bool okReg = on ? juce::WindowsRegistry::setValue (key, "\"" + exe + "\" --minimized") : (juce::WindowsRegistry::deleteValue (key), true);
-        if (! okReg) return fail ("registry", "Nepodařilo se zapsat automatické spouštění do registru.");
+        if (! okReg) return fail ("registry", T ("Nepodařilo se zapsat automatické spouštění do registru.", "Could not write autostart to the registry."));
         settings.autostart = on;
         saveSettings();
         return sysReply();
        #else
         juce::ignoreUnused (a);
-        return fail ("unsupported", "Automatické spouštění je jen ve Windows verzi.");
+        return fail ("unsupported", T ("Automatické spouštění je jen ve Windows verzi.", "Autostart is only in the Windows version."));
        #endif
     };
     sync["system.setTray"] = [this, sysReply] (const var& a)
@@ -992,8 +1009,30 @@ void Bridge::registerMethods()
     {
         auto r = sync["setDevices"] (newObj());  // reopen with the current selection, re-resolving CABLE Input
         if (r.getDynamicObject() != nullptr && (bool) r["ok"])
-            put (r, "messageCs", eng.vbCableDetected() ? "Zařízení znovu otevřena, VB-CABLE nalezen." : "Zařízení znovu otevřena. VB-CABLE nenalezen, nainstaluj ho z vb-cable.com.");
+            put (r, "messageCs", eng.vbCableDetected() ? T ("Zařízení znovu otevřena, VB-CABLE nalezen.", "Devices reopened, VB-CABLE found.") : T ("Zařízení znovu otevřena. VB-CABLE nenalezen, nainstaluj ho z vb-cable.com.", "Devices reopened. VB-CABLE not found, install it from vb-cable.com."));
         return r;
+    };
+
+    async["system.installCable"] = [this] (const var& a, Done done)
+    {
+        const bool ab = getBool (a, "ab", false);
+        auto err = std::make_shared<juce::String>();
+        auto flag = alive;
+        runBg ([this, ab, err, flag]
+               {
+                   *err = CableSetup::installBlocking (ab, [this, flag] (const juce::String& stage)
+                   {
+                       juce::MessageManager::callAsync ([this, flag, stage] { if (flag->load()) toast ("info", stage); });
+                   });
+               },
+               [this, err, done]
+               {
+                   if (err->isNotEmpty()) { done (fail ("cable_install", *err)); return; }
+                   auto r = sync["system.repairAudio"] (newObj());
+                   put (r, "messageCs", T ("Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený. V Discordu ho vyber jako vstup.",
+                                          "Done! The virtual mic \"Hlasivka Mic\" is ready. Pick it as the input in Discord."));
+                   done (r);
+               });
     };
 
     sync["about"] = [] (const var&)

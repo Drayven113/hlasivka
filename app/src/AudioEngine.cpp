@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "I18n.h"
 
 #include <cmath>
 
@@ -65,9 +66,18 @@ juce::String AudioEngine::openMain()
     else if (dm.getCurrentDeviceTypeObject() == nullptr && ! deviceTypes().isEmpty())
         dm.setCurrentAudioDeviceType (deviceTypes()[0], true);
 
+    // An empty name means "no device" to JUCE, so resolve "system default" to the real default device names.
+    auto defaultName = [this] (bool input)
+    {
+        auto* t = dm.getCurrentDeviceTypeObject();
+        if (t == nullptr) return juce::String();
+        t->scanForDevices();
+        const auto names = t->getDeviceNames (input);
+        return names[juce::jmax (0, t->getDefaultDeviceIndex (input))];
+    };
     auto setup = dm.getAudioDeviceSetup();
-    setup.inputDeviceName = cfg.inputDevice;
-    setup.outputDeviceName = cfg.monitorDevice;
+    setup.inputDeviceName = cfg.inputDevice.isNotEmpty() ? cfg.inputDevice : defaultName (true);
+    setup.outputDeviceName = cfg.monitorDevice.isNotEmpty() ? cfg.monitorDevice : defaultName (false);
     setup.sampleRate = kRate;
     setup.bufferSize = cfg.bufferSamples;
     setup.useDefaultInputChannels = false;
@@ -82,12 +92,21 @@ juce::String AudioEngine::openMain()
     if (err.isNotEmpty() && (cfg.inputDevice.isNotEmpty() || cfg.monitorDevice.isNotEmpty() || cfg.bufferSamples != 0))
     {
         // Retry with the system defaults so the app keeps working.
-        toast ("error", "Vybrané zvukové zařízení se nepodařilo otevřít, zkouším výchozí. (" + err + ")");
-        setup.inputDeviceName = {}; setup.outputDeviceName = {}; setup.bufferSize = 0;
+        toast ("error", T ("Vybrané zvukové zařízení se nepodařilo otevřít, zkouším výchozí. (", "The selected audio device could not be opened, trying the default. (") + err + ")");
+        setup.inputDeviceName = defaultName (true); setup.outputDeviceName = defaultName (false); setup.bufferSize = 0;
         if (cfg.inputChannel >= 0) { setup.inputChannels.clear(); setup.inputChannels.setBit (0); }
         err = dm.setAudioDeviceSetup (setup, false);
     }
-    if (err.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr) return err.isNotEmpty() ? err : "no device";
+    if ((err.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr) && cfg.lowLatency
+        && dm.getCurrentAudioDeviceType() != "Windows Audio" && deviceTypes().contains ("Windows Audio"))
+    {
+        // Exclusive mode is refused by many devices (or one is already in use): fall back to shared mode.
+        dm.setCurrentAudioDeviceType ("Windows Audio", true);
+        setup.inputDeviceName = defaultName (true); setup.outputDeviceName = defaultName (false); setup.bufferSize = 0;
+        err = dm.setAudioDeviceSetup (setup, true);
+    }
+    if (err.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr)
+        return err.isNotEmpty() ? err : T ("nenašel jsem žádný mikrofon ani výstup", "no microphone or output found");
 
     if (cfg.bufferSamples == 0)  // smallest buffer the device offers
     {
@@ -126,7 +145,7 @@ void AudioEngine::openSecondary (bool announce)
         if (announce && ! noCableToastShown)
         {
             noCableToastShown = true;
-            toast ("warn", "Virtuální mikrofon (VB-CABLE) nebyl nalezen, ostatní tě neuslyší. Nainstaluj VB-CABLE a vyber ho v nastavení.");
+            toast ("warn", T ("Virtuální mikrofon (VB-CABLE) nebyl nalezen, ostatní tě neuslyší. Nainstaluj VB-CABLE a vyber ho v nastavení.", "Virtual mic (VB-CABLE) not found, others won't hear you. Install VB-CABLE and pick it in Settings."));
         }
         return;
     }
@@ -134,7 +153,7 @@ void AudioEngine::openSecondary (bool announce)
     const auto err = sec.open (name, sr, juce::jmax (maxBlock, 128));
     if (err.isNotEmpty())
     {
-        if (announce) toast ("error", "Zařízení pro virtuální mikrofon (" + name + ") se nepodařilo otevřít, zkusím to znovu za 3 s. (" + err + ")");
+        if (announce) toast ("error", T ("Zařízení pro virtuální mikrofon (", "The virtual mic device (") + name + T (") se nepodařilo otevřít, zkusím to znovu za 3 s. (", ") could not be opened, retrying in 3 s. (") + err + ")");
         secondaryLostToasted = true;  // already announced; maintain() keeps retrying quietly
         return;
     }
@@ -142,7 +161,7 @@ void AudioEngine::openSecondary (bool announce)
     secondaryLostToasted = false;
 }
 
-void AudioEngine::openCapture (SecondaryInput& in, const juce::String& name, std::atomic<bool>& active, bool announce, const char* label)
+void AudioEngine::openCapture (SecondaryInput& in, const juce::String& name, std::atomic<bool>& active, bool announce, const juce::String& label)
 {
     active = false;
     in.close();
@@ -150,7 +169,7 @@ void AudioEngine::openCapture (SecondaryInput& in, const juce::String& name, std
     const auto err = in.open (name, sr, juce::jmax (maxBlock, 128));
     if (err.isNotEmpty())
     {
-        if (announce) toast ("error", juce::String (label) + ": zařízení " + name + " se nepodařilo otevřít, zkusím to znovu. (" + err + ")");
+        if (announce) toast ("error", label + T (": zařízení ", ": device ") + name + T (" se nepodařilo otevřít, zkusím to znovu. (", " could not be opened, retrying. (") + err + ")");
         return;
     }
     active = true;
@@ -174,7 +193,7 @@ void AudioEngine::setMixer (const Mixer& m)
     mix.micDb = juce::jlimit (-60.0f, 6.0f, mix.micDb); mix.masterDb = juce::jlimit (-60.0f, 6.0f, mix.masterDb);
     mix.chatMix = juce::jlimit (-1.0f, 1.0f, mix.chatMix);
     updateMixGains();
-    if (started && reMedia) openCapture (media, mix.mediaDevice, mediaActive, true, "Média");
+    if (started && reMedia) openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));
     if (started && reChat) openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
 }
 
@@ -208,16 +227,16 @@ void AudioEngine::start (const Config& c)
     const auto err = openMain();
     started = true;
     if (err.isNotEmpty())
-        toast ("error", "Zvukové zařízení se nepodařilo otevřít: " + err);
+        toast ("error", T ("Zvukové zařízení se nepodařilo otevřít: ", "Could not open the audio device: ") + err);
     else
     {
         if (std::abs (sr - kRate) > 1.0)
-            toast ("warn", "Zařízení běží na " + juce::String (juce::roundToInt (sr)) + " Hz místo 48 000 Hz, odšumování je vypnuté.");
+            toast ("warn", T ("Zařízení běží na ", "The device runs at ") + juce::String (juce::roundToInt (sr)) + T (" Hz místo 48 000 Hz, odšumování je vypnuté.", " Hz instead of 48 000 Hz, noise removal is off."));
         if (cfg.lowLatency && dm.getCurrentAudioDeviceType() != "Windows Audio (Exclusive Mode)")
-            toast ("warn", "Režim nízké latence (exclusive) není k dispozici, používám sdílený režim.");
+            toast ("warn", T ("Režim nízké latence (exclusive) není k dispozici, používám sdílený režim.", "Low-latency (exclusive) mode isn't available, using shared mode."));
     }
     openSecondary (true);
-    openCapture (media, mix.mediaDevice, mediaActive, true, "Média");
+    openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));
     openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
 }
 
@@ -239,29 +258,29 @@ void AudioEngine::maintain()
     if (mainFailed.load() || dm.getCurrentAudioDevice() == nullptr)
     {
         if (mainFailed.exchange (false))
-            toast ("error", "Zvukové zařízení přestalo fungovat, zkouším ho znovu otevřít.");
+            toast ("error", T ("Zvukové zařízení přestalo fungovat, zkouším ho znovu otevřít.", "The audio device stopped working, reopening it."));
         const auto err = openMain();
         if (err.isEmpty())
         {
-            toast ("info", "Zvukové zařízení je zpět.");
+            toast ("info", T ("Zvukové zařízení je zpět.", "The audio device is back."));
             openSecondary (false);
-            openCapture (media, mix.mediaDevice, mediaActive, false, "Média");
+            openCapture (media, mix.mediaDevice, mediaActive, false, T ("Média", "Media"));
             openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
         }
         return;
     }
-    if (mix.mediaDevice.isNotEmpty() && (media.hasFailed() || ! media.isOpen())) openCapture (media, mix.mediaDevice, mediaActive, false, "Média");
+    if (mix.mediaDevice.isNotEmpty() && (media.hasFailed() || ! media.isOpen())) openCapture (media, mix.mediaDevice, mediaActive, false, T ("Média", "Media"));
     if (mix.chatDevice.isNotEmpty() && (chat.hasFailed() || ! chat.isOpen())) openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
     if (secondaryWanted && (sec.hasFailed() || ! sec.isOpen()))
     {
         if (! secondaryLostToasted)
         {
             secondaryLostToasted = true;
-            toast ("error", "Virtuální mikrofon zmizel, zkouším se připojit znovu každé 3 s.");
+            toast ("error", T ("Virtuální mikrofon zmizel, zkouším se připojit znovu každé 3 s.", "The virtual mic disappeared, retrying every 3 s."));
         }
         secondaryActive = false;
         openSecondary (false);  // on success this clears secondaryLostToasted
-        if (secondaryActive.load()) toast ("info", "Virtuální mikrofon je zpět.");
+        if (secondaryActive.load()) toast ("info", T ("Virtuální mikrofon je zpět.", "The virtual mic is back."));
     }
 }
 
@@ -340,7 +359,7 @@ void AudioEngine::prepareProcessing (double sampleRate, int block)
     board.prepare (sr, maxBlock);
     rec.prepare (sr);
     pitch.prepare (sr);
-    for (auto* v : { &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
+    for (auto* v : { &silence, &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
     tState = testIdle; tLen = 0; tPos = 0;
     tRaw.assign (static_cast<size_t> (15.0 * sr), 0.0f);
     tProc.assign (tRaw.size(), 0.0f);
@@ -363,7 +382,7 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* d)
     activeInputs = d->getActiveInputChannels().countNumberOfSetBits();
     inputChannelMode = cfg.inputChannel;
     prepared = true;
-    if (activeInputs == 0) toast ("error", "Vybrané vstupní zařízení nemá žádný vstupní kanál.");
+    if (activeInputs == 0) toast ("error", T ("Vybrané vstupní zařízení nemá žádný vstupní kanál.", "The selected input device has no input channel."));
 }
 
 void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
@@ -456,6 +475,10 @@ void AudioEngine::processChunk (const float* in, float* bc, float* mon, int n) n
         voice.setParams (tmpParams);
         monitor.setParams (tmpParams);
     }
+
+    // Muted = the mic is not listened to at all: no analysis, no voice print, no replay buffer, no monitor.
+    // (The 5 ms broadcast ramp below still fades out whatever the chain's tail holds.)
+    if (muted.load (std::memory_order_relaxed)) in = silence.data();
 
     rec.pushRaw (in, n);
     pitch.push (in, n);

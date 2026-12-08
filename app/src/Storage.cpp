@@ -84,6 +84,7 @@ juce::var AppSettings::toVar() const
     d->setProperty ("autostart", autostart);
     d->setProperty ("trayOnClose", trayOnClose);
     d->setProperty ("globalHotkeys", globalHotkeys);
+    d->setProperty ("language", language);
     d->setProperty ("mixer", mixer);
     d->setProperty ("hotkeys", hotkeys);
     return o;
@@ -107,6 +108,8 @@ AppSettings AppSettings::fromVar (const juce::var& v)
     s.autostart = flag (v, "autostart", false);
     s.trayOnClose = flag (v, "trayOnClose", true);
     s.globalHotkeys = flag (v, "globalHotkeys", false);
+    s.language = str (v, "language");
+    if (s.language != "cs" && s.language != "en") s.language = {};
     if (v.hasProperty ("mixer") && v["mixer"].getDynamicObject() != nullptr) s.mixer = v["mixer"];
     if (v.hasProperty ("hotkeys") && v["hotkeys"].getDynamicObject() != nullptr) s.hotkeys = v["hotkeys"];
     return s;

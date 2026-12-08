@@ -1,25 +1,46 @@
 #include <juce_gui_extra/juce_gui_extra.h>
+#include "I18n.h"
 
+#include "CableSetup.h"
 #include "GlobalHotkeys.h"
+#include "HlasUiData.h"
 #include "MainComponent.h"
 #include "SelfTest.h"
 
 namespace
 {
-// Tray icon drawn in code (four voice bars, the app mark) so no image asset is needed.
-juce::Image makeTrayImage()
+juce::Image appIcon() { return juce::ImageCache::getFromMemory (HlasUiData::icon64_png, HlasUiData::icon64_pngSize); }
+
+bool isHelperRun()
 {
-    juce::Image img (juce::Image::ARGB, 32, 32, true);
-    juce::Graphics g (img);
-    const float xs[] = { 3, 10, 17, 24 }, hs[] = { 10, 20, 28, 14 };
-    const juce::Colour cs[] = { juce::Colour (0xffff7a1a), juce::Colour (0xffffffff), juce::Colour (0xff10b3a3), juce::Colour (0xff7c5cff) };
-    for (int i = 0; i < 4; ++i)
-    {
-        g.setColour (cs[i]);
-        g.fillRoundedRectangle (xs[i], 16.0f - hs[i] / 2, 5.0f, hs[i], 2.5f);
-    }
-    return img;
+    const auto args = juce::JUCEApplicationBase::getCommandLineParameters();
+    return args.contains ("--selftest") || args.contains ("--cable-setup");
 }
+
+// Tray / popup menus in the app palette instead of JUCE's default grey.
+struct MenuLook final : juce::LookAndFeel_V4
+{
+    MenuLook()
+    {
+        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xfff7f9fe));
+        setColour (juce::PopupMenu::textColourId, juce::Colour (0xff1d2747));
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xffccdbfd));
+        setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xff1d2747));
+    }
+    juce::Font getPopupMenuFont() override { return juce::FontOptions (15.0f); }
+    void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
+    {
+        g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
+        g.setColour (juce::Colour (0xffd7e3fc));
+        g.drawRect (0, 0, w, h);
+    }
+    void getIdealPopupMenuItemSize (const juce::String& text, bool sep, int standardHeight, int& w, int& h) override
+    {
+        LookAndFeel_V4::getIdealPopupMenuItemSize (text, sep, standardHeight, w, h);
+        if (! sep) h = 34;
+        w += 24;
+    }
+};
 } // namespace
 
 class HlasivkaApplication final : public juce::JUCEApplication
@@ -27,10 +48,19 @@ class HlasivkaApplication final : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override          { return false; }  // one engine owns the devices
+    bool moreThanOneInstanceAllowed() override          { return isHelperRun(); }  // one engine owns the devices
 
     void initialise (const juce::String& commandLine) override
     {
+        if (commandLine.contains ("--cable-setup"))  // elevated VB-CABLE helper, see CableSetup.h
+        {
+            auto args = getCommandLineParameterArray();
+            args.removeString ("--cable-setup");
+            setApplicationReturnValue (CableSetup::runElevatedHelper (args));
+            quit();
+            return;
+        }
+        juce::LookAndFeel::setDefaultLookAndFeel (&menuLook);
         if (commandLine.contains ("--selftest"))  // headless engine/storage/soundboard checks, used by ctest
         {
             setApplicationReturnValue (runSelfTest());
@@ -39,6 +69,7 @@ public:
         }
         window = std::make_unique<MainWindow> (getApplicationName(), ! commandLine.contains ("--minimized"));
     }
+    MenuLook menuLook;
     void anotherInstanceStarted (const juce::String&) override { if (window != nullptr) window->showAndFocus(); }
     void shutdown() override                       { window.reset(); }
     void systemRequestedQuit() override            { quit(); }
@@ -53,12 +84,13 @@ private:
         {
             if (! e.mods.isPopupMenu()) { if (onOpen) onOpen(); return; }
             juce::PopupMenu m;
-            m.addItem ("Otevřít Hlasivku", [this] { if (onOpen) onOpen(); });
-            m.addItem ("Ztlumit / zapnout mikrofon", [this] { if (onAction) onAction ("mute"); });
-            m.addItem ("Další profil", [this] { if (onAction) onAction ("nextProfile"); });
-            m.addItem ("Uložit posledních 30 s", [this] { if (onAction) onAction ("replay"); });
+            m.addItem (T ("Otevřít Hlasivku", "Open Hlasivka"), [this] { if (onOpen) onOpen(); });
+            m.addItem (T ("Ztlumit / zapnout mikrofon", "Mute / unmute mic"), [this] { if (onAction) onAction ("mute"); });
+            m.addItem (T ("Další profil", "Next scene"), [this] { if (onAction) onAction ("nextProfile"); });
+            m.addItem (T ("Uložit posledních 30 s", "Save last 30 s"), [this] { if (onAction) onAction ("replay"); });
             m.addSeparator();
-            m.addItem ("Ukončit", [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
+            m.addItem (T ("Ukončit", "Quit"), [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
+            m.setLookAndFeel (&getLookAndFeel());
             m.showMenuAsync ({});
         }
     };
@@ -69,12 +101,16 @@ private:
         MainWindow (const juce::String& name, bool visible)
             : DocumentWindow (name, juce::Colour (0xffedf0f5), DocumentWindow::allButtons)
         {
-            setUsingNativeTitleBar (true);
+            // Own title bar, drawn by the web UI (drag / min / max / close go through window.* calls).
+            setUsingNativeTitleBar (false);
+            setTitleBarHeight (0);
+            setIcon (appIcon());
             content = new MainComponent();
             setContentOwned (content, true);
-            setResizable (true, true);
-            setResizeLimits (1000, 680, 10000, 10000);
-            centreWithSize (1280, 800);
+            setResizable (true, false);
+            setResizeLimits (kMinW, kMinH, 10000, 10000);
+            centreWithSize (1360, 860);
+            content->windowCommand = [this] (const juce::String& cmd, const juce::var& a) { return command (cmd, a); };
 
             auto& bridge = content->getBridge();
             bridge.onSystemSettingsChanged = [this] { applySystem(); };
@@ -90,7 +126,54 @@ private:
             else juce::JUCEApplication::getInstance()->systemRequestedQuit();
         }
 
+        juce::BorderSize<int> getBorderThickness() const override { return isFullScreen() || mini ? juce::BorderSize<int>() : juce::BorderSize<int> (3); }
+
     private:
+        static constexpr int kMinW = 980, kMinH = 640;
+        bool mini = false;
+        juce::Rectangle<int> fullBounds;
+
+        juce::var command (const juce::String& cmd, const juce::var& a)
+        {
+            if (cmd == "window.minimize") setMinimised (true);
+            else if (cmd == "window.toggleMaximize") setFullScreen (! isFullScreen());
+            else if (cmd == "window.close") closeButtonPressed();
+            else if (cmd == "window.drag") startNativeDrag();
+            else if (cmd == "window.mini")
+            {
+                const bool on = (bool) a["on"];
+                if (on != mini)
+                {
+                    mini = on;
+                    if (mini)
+                    {
+                        if (isFullScreen()) setFullScreen (false);
+                        fullBounds = getBounds();
+                        setResizeLimits (360, 64, 900, 200);
+                        const auto area = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getBounds())->userArea;
+                        setBounds (area.getRight() - 500, area.getY() + 24, 476, 84);
+                    }
+                    else
+                    {
+                        setResizeLimits (kMinW, kMinH, 10000, 10000);
+                        setBounds (fullBounds);
+                    }
+                    setAlwaysOnTop (mini);
+                    resized();
+                }
+            }
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("ok", true); o->setProperty ("maximized", isFullScreen()); o->setProperty ("mini", mini);
+            return juce::var (o);
+        }
+
+        void startNativeDrag()
+        {
+           #if JUCE_WINDOWS
+            if (auto* peer = getPeer()) GlobalHotkeys::beginWindowDrag (peer->getNativeHandle());
+           #endif
+        }
+
         void applySystem()
         {
             auto& bridge = content->getBridge();
@@ -98,7 +181,7 @@ private:
             if (s.trayOnClose && tray == nullptr)
             {
                 tray = std::make_unique<Tray>();
-                const auto img = makeTrayImage();
+                const auto img = appIcon();
                 tray->setIconImage (img, img);
                 tray->setIconTooltip ("Hlasivka");
                 tray->onOpen = [this] { showAndFocus(); };
@@ -122,7 +205,7 @@ private:
                 [&bridge] (bool down) { bridge.setPttDown (down); });
             if (! failed.isEmpty())
                 juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Hlasivka",
-                    "Tyto zkratky nejdou zaregistrovat (používá je jiná aplikace nebo nejsou podporované): " + failed.joinIntoString (", "));
+                    T ("Tyto zkratky nejdou zaregistrovat (používá je jiná aplikace nebo nejsou podporované): ", "These shortcuts can't be registered (used by another app or unsupported): ") + failed.joinIntoString (", "));
         }
 
         MainComponent* content = nullptr;

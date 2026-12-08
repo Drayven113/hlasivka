@@ -6,6 +6,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Sources are UTF-8 (Czech text); without this MSVC reads them as the ANSI code page and garbles every string.
+if(MSVC)
+  add_compile_options(/utf-8)
+endif()
 
 option(HLAS_BUILD_APP "Build the JUCE GUI app" ON)
 option(HLAS_BUILD_TESTS "Build the core tests" ON)

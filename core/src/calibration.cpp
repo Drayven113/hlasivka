@@ -1,4 +1,5 @@
 #include "hlas/calibration.h"
+#include "hlas/lang.h"
 
 #include <algorithm>
 #include <cmath>
@@ -231,7 +232,7 @@ StepReport Calibrator::finishStep(CalibStep step) {
   const double secs = static_cast<double>(x.size()) / sr_;
   const float floorDb = noiseFloorDb();
   auto fail = [&](std::string msg) { r.ok = false; r.messageCs = std::move(msg); clearStep(step); return r; };
-  if (secs < 1.0) return fail("Nahrávka je moc krátká. Zkus to prosím znovu.");
+  if (secs < 1.0) return fail(L("Nahrávka je moc krátká. Zkus to prosím znovu.", "The recording is too short. Please try again."));
   const Frames f = frames(x, sr_);
   switch (step) {
     case CalibStep::Level: {
@@ -239,16 +240,16 @@ StepReport Calibrator::finishStep(CalibStep step) {
       for (float v : x) pk = std::max(pk, std::fabs(v));
       const float speechPk = pct(f.peakDb, 95);
       r.metrics = {{"peakDb", toDb(pk)}, {"speechPeakDb", speechPk}};
-      if (toDb(pk) > -0.5f) return fail("Ztlum mikrofon nebo se kousek oddal, signál se přebudil (clipping).");
-      if (speechPk < -30.0f) return fail("Přidej gain nebo se přibliž k mikrofonu, řeč je moc tichá.");
-      r.messageCs = "Úroveň je v pořádku, špičky řeči " + formatCs(speechPk, 0) + " dB.";
+      if (toDb(pk) > -0.5f) return fail(L("Ztlum mikrofon nebo se kousek oddal, signál se přebudil (clipping).", "Turn the mic down or move back a little, the signal clipped."));
+      if (speechPk < -30.0f) return fail(L("Přidej gain nebo se přibliž k mikrofonu, řeč je moc tichá.", "Add gain or move closer to the mic, your voice is too quiet."));
+      r.messageCs = L("Úroveň je v pořádku, špičky řeči ", "Level is fine, speech peaks at ") + formatCs(speechPk, 0) + " dB.";
       break;
     }
     case CalibStep::Silence: {
       const float fl = pct(f.rmsDb, 10), spread = pct(f.rmsDb, 95) - fl;
       r.metrics = {{"noiseFloorDb", fl}, {"spreadDb", spread}};
-      if (spread > 12.0f) return fail("V tichu jsem zaslechl hlas nebo ránu. Zkus to znovu a chvíli úplně mlč.");
-      r.messageCs = "Šum v místnosti " + formatCs(fl, 0) + " dB.";
+      if (spread > 12.0f) return fail(L("V tichu jsem zaslechl hlas nebo ránu. Zkus to znovu a chvíli úplně mlč.", "I heard a voice or a bang in the silence. Try again and stay fully quiet."));
+      r.messageCs = L("Šum v místnosti ", "Room noise ") + formatCs(fl, 0) + " dB.";
       break;
     }
     case CalibStep::Reading: {
@@ -256,21 +257,21 @@ StepReport Calibrator::finishStep(CalibStep step) {
                                                             [&](float v) { return v > floorDb + kActiveAboveFloorDb; })) * 0.02f;
       r.metrics = {{"activeSpeechS", active}};
       if (active < 8.0f)
-        return fail("Zachytil jsem jen " + formatCs(active, 1) + " s řeči, potřebuju aspoň 8 s. Přečti prosím celý text nahlas.");
-      r.messageCs = "Text mám, " + formatCs(active, 0) + " s řeči.";
+        return fail(L("Zachytil jsem jen ", "I only caught ") + formatCs(active, 1) + L(" s řeči, potřebuju aspoň 8 s. Přečti prosím celý text nahlas.", " s of speech, I need at least 8 s. Please read the whole text aloud."));
+      r.messageCs = L("Text mám, ", "Got it, ") + formatCs(active, 0) + L(" s řeči.", " s of speech.");
       break;
     }
     case CalibStep::Sibilance: {
       const Sib s = analyzeSibilance(x, sr_, floorDb);
       r.metrics = {{"sibilanceHz", s.hz}, {"frames", static_cast<float>(s.frames)}};
-      if (s.frames < 3) return fail("Sykavky jsem skoro neslyšel. Přečti větu znovu a výrazně vyslov s, š, c, č.");
-      r.messageCs = "Sykavky máš kolem " + hzCs(s.hz) + ".";
+      if (s.frames < 3) return fail(L("Sykavky jsem skoro neslyšel. Přečti větu znovu a výrazně vyslov s, š, c, č.", "I barely heard any sibilants. Read the line again and stress the s and sh sounds."));
+      r.messageCs = L("Sykavky máš kolem ", "Your sibilance sits around ") + hzCs(s.hz) + ".";
       break;
     }
     case CalibStep::Plosives: {
       const float pop = pct(lowBandPeaks(x, sr_), 95);
       r.metrics = {{"plosivePeakDb", pop}};
-      r.messageCs = "Výbuchy hlásek mám změřené.";
+      r.messageCs = L("Výbuchy hlásek mám změřené.", "Plosives measured.");
       break;
     }
     case CalibStep::Range: {
@@ -278,8 +279,8 @@ StepReport Calibrator::finishStep(CalibStep step) {
       const float lo = pct(m, 5), hi = pct(m, 95), span = m.size() < 10 ? 0.0f : hi - lo;
       r.metrics = {{"lowMidi", lo}, {"highMidi", hi}, {"semitones", span}};
       if (span < 5.0f)
-        return fail("Zachytil jsem rozsah jen " + formatCs(span, 0) + " půltónů. Zazpívej plynule od nejnižšího po nejvyšší tón.");
-      r.messageCs = "Rozsah " + noteName(static_cast<int>(std::lround(lo))) + " až " + noteName(static_cast<int>(std::lround(hi))) + ".";
+        return fail(L("Zachytil jsem rozsah jen ", "I only caught a range of ") + formatCs(span, 0) + L(" půltónů. Zazpívej plynule od nejnižšího po nejvyšší tón.", " semitones. Sing smoothly from your lowest to your highest note."));
+      r.messageCs = L("Rozsah ", "Range ") + noteName(static_cast<int>(std::lround(lo))) + L(" až ", " to ") + noteName(static_cast<int>(std::lround(hi))) + ".";
       break;
     }
     case CalibStep::Count: break;
@@ -514,33 +515,33 @@ CalibrationResult Calibrator::compute() {
   auto& ex = res.explanationCs;
   if (m.speechPeakDb > kNone) {
     const float g = p.input.gainDb;
-    ex.push_back(std::fabs(g) < 0.5f ? "Vstup je akorát, špičky řeči máš kolem " + formatCs(m.speechPeakDb, 0) + " dB."
-                 : std::string(g > 0 ? "Vstup jsem zesílil" : "Vstup jsem zeslabil") + " o " + formatCs(std::fabs(g), 0) +
-                       " dB, aby špičky řeči byly kolem " + formatCs(kPeakTargetDb, 0) + " dB.");
+    ex.push_back(std::fabs(g) < 0.5f ? L("Vstup je akorát, špičky řeči máš kolem ", "Input is just right, speech peaks around ") + formatCs(m.speechPeakDb, 0) + " dB."
+                 : std::string(g > 0 ? L("Vstup jsem zesílil", "I raised the input") : L("Vstup jsem zeslabil", "I lowered the input")) + L(" o ", " by ") + formatCs(std::fabs(g), 0) +
+                       L(" dB, aby špičky řeči byly kolem ", " dB so speech peaks sit around ") + formatCs(kPeakTargetDb, 0) + " dB.");
   }
   if (haveFloor)
-    ex.push_back("Šum v místnosti " + formatCs(m.noiseFloorDb + gain, 0) + " dB" + (std::fabs(gain) >= 0.5f ? " (po úpravě vstupu)" : "") +
-                 ". Gate jsem nastavil na " + formatCs(p.gate.thresholdDb, 0) + " dB a odšumění na " +
+    ex.push_back(L("Šum v místnosti ", "Room noise ") + formatCs(m.noiseFloorDb + gain, 0) + " dB" + (std::fabs(gain) >= 0.5f ? L(" (po úpravě vstupu)", " (after input gain)") : "") +
+                 L(". Gate jsem nastavil na ", ". Gate set to ") + formatCs(p.gate.thresholdDb, 0) + L(" dB a odšumění na ", " dB and noise removal to ") +
                  formatCs(std::round(p.denoise.amount * 100.0f), 0) + " %.");
   if (haveEq) {
-    std::string s = "High-pass na " + hzCs(p.eq.hpfHz) + " ořízne hučení.";
+    std::string s = L("High-pass na ", "High-pass at ") + hzCs(p.eq.hpfHz) + L(" ořízne hučení.", " removes rumble.");
     const EqBandParams* big = nullptr;
     for (const auto& bd : p.eq.bands) if (bd.on && (!big || std::fabs(bd.gainDb) > std::fabs(big->gainDb))) big = &bd;
     if (mudCutDb < -0.5f)
-      s += " Kolem " + hzCs(mudHz) + " máš navíc " + formatCs(m.mudExcessDb, 0) + " dB, ubral jsem " + formatCs(-mudCutDb, 0) + " dB.";
+      s += L(" Kolem ", " Around ") + hzCs(mudHz) + L(" máš navíc ", " you have an extra ") + formatCs(m.mudExcessDb, 0) + L(" dB, ubral jsem ", " dB, I cut ") + formatCs(-mudCutDb, 0) + " dB.";
     else if (big && std::fabs(big->gainDb) >= 1.0f)
-      s += " Kolem " + hzCs(big->freq) + (big->gainDb > 0 ? " jsem přidal " : " jsem ubral ") + formatCs(std::fabs(big->gainDb), 0) + " dB.";
+      s += L(" Kolem ", " Around ") + hzCs(big->freq) + (big->gainDb > 0 ? L(" jsem přidal ", " I boosted ") : L(" jsem ubral ", " I cut ")) + formatCs(std::fabs(big->gainDb), 0) + " dB.";
     ex.push_back(s);
   }
-  if (m.sibilanceHz > 0.0f) ex.push_back("Sykavky máš kolem " + hzCs(m.sibilanceHz) + ", tam pracuje de-esser.");
+  if (m.sibilanceHz > 0.0f) ex.push_back(L("Sykavky máš kolem ", "Your sibilance sits around ") + hzCs(m.sibilanceHz) + L(", tam pracuje de-esser.", ", the de-esser works there."));
   if (m.shortTermMedianDb > kNone)
-    ex.push_back("Kompresor srovnává hlasitost od " + formatCs(p.comp.thresholdDb, 0) + " dB v poměru " + formatCs(p.comp.ratio, 1) + " : 1.");
+    ex.push_back(L("Kompresor srovnává hlasitost od ", "Compressor evens out the level from ") + formatCs(p.comp.thresholdDb, 0) + L(" dB v poměru ", " dB at a ratio of ") + formatCs(p.comp.ratio, 1) + " : 1.");
   if (m.lowMidi > 0.0f)
-    ex.push_back("Tvůj rozsah je " + noteName(static_cast<int>(std::lround(m.lowMidi))) + " až " +
+    ex.push_back(L("Tvůj rozsah je ", "Your range is ") + noteName(static_cast<int>(std::lround(m.lowMidi))) + L(" až ", " to ") +
                  noteName(static_cast<int>(std::lround(m.highMidi))) + ".");
   ex.push_back(m.verifiedLufs > kNone
-                   ? "Výsledná hlasitost " + formatCs(m.verifiedLufs, 0) + " LUFS, špička " + formatCs(m.verifiedPeakDb, 0) + " dB."
-                   : "Cíl hlasitosti " + formatCs(p.output.targetLufs, 0) + " LUFS, limiter drží špičky na " + formatCs(p.limiter.ceilingDb, 0) + " dB.");
+                   ? L("Výsledná hlasitost ", "Final loudness ") + formatCs(m.verifiedLufs, 0) + L(" LUFS, špička ", " LUFS, peak ") + formatCs(m.verifiedPeakDb, 0) + " dB."
+                   : L("Cíl hlasitosti ", "Loudness target ") + formatCs(p.output.targetLufs, 0) + L(" LUFS, limiter drží špičky na ", " LUFS, the limiter holds peaks at ") + formatCs(p.limiter.ceilingDb, 0) + " dB.");
   return res;
 }
 

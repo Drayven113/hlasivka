@@ -81,7 +81,7 @@ TEST(denoiser_reduces_white_gaussian_noise) {
   for (const double levelDb : {-40.0, -50.0})
     for (const uint32_t seed : {1u, 2u}) {
       hlas::Denoiser d; d.prepare(kSr, kMaxBlock); d.setAmount(1.0f);
-      CHECK(d.active() && d.latencySamples() == 480 + 512);
+      CHECK(d.active() && d.latencySamples() == 2 * 480 + 512);
       auto x = gaussNoise(std::pow(10.0, levelDb / 20.0), 144000, seed);
       const auto ref = x;
       run(d, x, 256);
@@ -148,4 +148,19 @@ TEST(loudness_meter_sine_minus20_reads_minus23_lufs) {
   auto y = sine(1000.0, 0.1, 2 * 48000);
   dm.process(y.data(), int(y.size()));
   CHECK_NEAR(dm.momentaryLufs(), -20.0, 1.0);  // dual mono counts the channel twice: +3 LU
+}
+
+TEST(denoiser_wet_path_lands_at_reported_latency) {
+  // Dry and RNNoise output must line up, or mixing them comb-filters the voice (sounds robotic / doubled).
+  hlas::Denoiser d; d.prepare(kSr, kMaxBlock); d.setAmount(1.0f);
+  auto x = voice(96000, -20.0);
+  const auto ref = x;
+  run(d, x, 256);
+  int best = -1; double bv = -1;
+  for (int lag = 0; lag < 2500; ++lag) {
+    double c = 0;
+    for (int i = 48000; i < 90000; ++i) c += double(ref[i]) * x[i + lag];
+    if (c > bv) { bv = c; best = lag; }
+  }
+  CHECK(std::abs(best - d.latencySamples()) <= 2);
 }

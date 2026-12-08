@@ -11,7 +11,10 @@ public:
     MainComponent();
     ~MainComponent() override;
     void resized() override;
+    void parentHierarchyChanged() override;
     Bridge& getBridge() { return *bridge; }
+    // Set by the window: handles the UI's "window.*" calls (own title bar, mini widget mode).
+    std::function<juce::var (const juce::String&, const juce::var&)> windowCommand;
 
 private:
     void handleCall (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done);

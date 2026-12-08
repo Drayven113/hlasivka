@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 
+#include "GlobalHotkeys.h"
 #include "HlasUiData.h"
 
 namespace
@@ -77,9 +78,15 @@ MainComponent::~MainComponent()
 
 void MainComponent::resized() { web->setBounds (getLocalBounds()); }
 
+void MainComponent::parentHierarchyChanged()
+{
+    if (auto* peer = getPeer()) GlobalHotkeys::roundCorners (peer->getNativeHandle());
+}
+
 void MainComponent::handleCall (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
 {
     const auto method = args.size() > 0 ? args[0].toString() : juce::String();
     const auto a = args.size() > 1 ? args[1] : juce::var();
+    if (method.startsWith ("window.") && windowCommand) { done (windowCommand (method, a)); return; }
     bridge->call (method, a, [done = std::move (done)] (const juce::var& v) { done (v); });
 }

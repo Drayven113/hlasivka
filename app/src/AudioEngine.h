@@ -123,7 +123,7 @@ private:
     void toast (const char* kind, const juce::String& cs) { if (onToast) onToast (kind, cs); }
     juce::String openMain();
     void openSecondary (bool announce);
-    void openCapture (SecondaryInput&, const juce::String& name, std::atomic<bool>& active, bool announce, const char* labelCs);
+    void openCapture (SecondaryInput&, const juce::String& name, std::atomic<bool>& active, bool announce, const juce::String& label);
     void updateMixGains();
 
     juce::AudioDeviceManager dm;
@@ -153,6 +153,7 @@ private:
     std::atomic<float> monPeak { 0.0f }, bcPeak { 0.0f }, pitchHz { 0.0f }, pitchClarity { 0.0f };
 
     std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR;
+    std::vector<float> silence;  // maxBlock zeros: the input while muted
     SecondaryInput media, chat;
     Mixer mix;
     std::atomic<bool> mediaActive { false }, chatActive { false };

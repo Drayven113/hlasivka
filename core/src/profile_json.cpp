@@ -1,4 +1,5 @@
 #include "hlas/profile_json.h"
+#include "hlas/lang.h"
 
 #include "hlas/json.h"
 
@@ -188,7 +189,7 @@ std::vector<Profile> builtinProfiles() {
   std::vector<Profile> v(3);
 
   Profile& sing = v[0];  // Zpěv
-  sing.name = "Zpěv"; sing.kind = ProfileKind::Singing;
+  sing.name = L("Zpěv", "Singing"); sing.kind = ProfileKind::Singing;
   {
     auto& p = sing.params;
     p.gate.thresholdDb = -55.0f; p.gate.releaseMs = 250.0f;
@@ -202,7 +203,7 @@ std::vector<Profile> builtinProfiles() {
   }
 
   Profile& talk = v[1];  // Mluvení: the ChainParams defaults
-  talk.name = "Mluvení"; talk.kind = ProfileKind::Speaking;
+  talk.name = L("Mluvení", "Talking"); talk.kind = ProfileKind::Speaking;
 
   Profile& stream = v[2];  // Stream
   stream.name = "Stream"; stream.kind = ProfileKind::Stream;

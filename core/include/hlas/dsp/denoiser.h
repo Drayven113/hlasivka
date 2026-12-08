@@ -32,7 +32,8 @@ class Denoiser {
   void clearProfile() { spectral_.clearProfile(); }
 
   bool active() const { return active_; }
-  int latencySamples() const { return active_ ? kFrame + SpectralNoiseReducer::kFft : 0; }
+  // kFrame of buffering + kFrame of RNNoise's own algorithmic delay + the spectral stage.
+  int latencySamples() const { return active_ ? 2 * kFrame + SpectralNoiseReducer::kFft : 0; }
   float vadProbability() const { return vad_.load(std::memory_order_relaxed); }
 
  private:
@@ -44,6 +45,7 @@ class Denoiser {
   std::atomic<float> vad_{0.0f};
   std::vector<float> in_;       // kFrame, pending input (raw scale)
   std::vector<float> wet_;      // kFrame scratch
+  std::vector<float> dryPrev_;  // previous input frame: RNNoise output lags its input by one frame
   std::vector<float> ring_;     // output FIFO, power-of-two capacity
   int inCount_ = 0, rHead_ = 0, rTail_ = 0, rMask_ = 0;
 };

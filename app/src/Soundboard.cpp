@@ -1,4 +1,5 @@
 #include "Soundboard.h"
+#include "I18n.h"
 
 #include <cmath>
 
@@ -34,7 +35,7 @@ std::unique_ptr<PadAudio> Soundboard::decode (const juce::File& f, double sample
     std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
     if (r == nullptr || r->lengthInSamples <= 0 || r->numChannels == 0 || r->sampleRate <= 0)
     {
-        errorCs = juce::String::fromUTF8 ("Soubor se nepodařilo načíst: ") + f.getFileName();
+        errorCs = T ("Soubor se nepodařilo načíst: ", "Could not load the file: ") + f.getFileName();
         return nullptr;
     }
     const auto n = static_cast<int> (juce::jmin<juce::int64> (r->lengthInSamples, static_cast<juce::int64> (r->sampleRate * 120.0)));
@@ -87,7 +88,7 @@ juce::String Soundboard::add (PadConfig cfg, bool sync, juce::String& errorCs)
     for (int i = 0; i < kMaxPads && idx < 0; ++i) if (! slots[static_cast<size_t> (i)].used) idx = i;
     if (idx < 0)
     {
-        errorCs = juce::String::fromUTF8 ("Zvuková tabule je plná (24 padů).");
+        errorCs = T ("Zvuková tabule je plná (24 padů).", "The soundboard is full (24 pads).");
         return {};
     }
     if (cfg.id.isEmpty()) cfg.id = juce::Uuid().toString().substring (0, 8);
