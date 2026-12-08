@@ -142,16 +142,18 @@ private:
             else if (cmd == "window.mini")
             {
                 const bool on = (bool) a["on"];
-                if (on != mini)
+                if (on && mini && a.hasProperty ("height"))  // the widget grows for its pop-up lists
+                    setSize (getWidth(), juce::jlimit (64, 520, (int) a["height"]));
+                else if (on != mini)
                 {
                     mini = on;
                     if (mini)
                     {
                         if (isFullScreen()) setFullScreen (false);
                         fullBounds = getBounds();
-                        setResizeLimits (360, 64, 900, 200);
+                        setResizeLimits (420, 64, 1000, 520);
                         const auto area = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getBounds())->userArea;
-                        setBounds (area.getRight() - 500, area.getY() + 24, 476, 84);
+                        setBounds (area.getRight() - 700, area.getY() + 24, 680, 84);
                     }
                     else
                     {

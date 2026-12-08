@@ -1,4 +1,6 @@
 // Small DOM helpers and controls shared by all views.
+import { t, getLang } from './i18n.js';
+const dec = (s) => (getLang() === 'cs' ? s.replace('.', ',') : s);
 export const $ = (s, r = document) => r.querySelector(s);
 
 export function h(tag, attrs = {}, ...kids) {
@@ -20,8 +22,8 @@ export function h(tag, attrs = {}, ...kids) {
 }
 
 export const fmt = {
-  db: (v, d = 1) => (v <= -119 ? '−∞' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d).replace('.', ',')) + ' dB',
-  num: (v, d = 1) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d).replace('.', ','),
+  db: (v, d = 1) => (v <= -119 ? '−∞' : (v > 0 ? '+' : v < 0 ? '−' : '') + dec(Math.abs(v).toFixed(d))) + ' dB',
+  num: (v, d = 1) => (v < 0 ? '−' : '') + dec(Math.abs(v).toFixed(d)),
   hz: (v) => (v >= 1000 ? fmt.num(v / 1000, v >= 10000 ? 0 : 1) + ' kHz' : Math.round(v) + ' Hz'),
   ms: (v) => fmt.num(v, v < 10 ? 1 : 0) + ' ms',
   pct: (v) => Math.round(v * 100) + ' %',
@@ -93,7 +95,7 @@ export function meter() {
 
 export function grMeter(maxDb = 12) {
   const i = h('i');
-  const el = h('div', { class: 'gr', title: 'Redukce zisku' }, i);
+  const el = h('div', { class: 'gr', title: t('Redukce zisku', 'Gain reduction') }, i);
   el.set = (db) => { i.style.width = Math.min(100, (Math.abs(db) / maxDb) * 100).toFixed(1) + '%'; };
   return el;
 }
@@ -126,7 +128,7 @@ export function fitCanvas(c) {
   return { ctx: c.getContext('2d'), w, h: hh, dpr };
 }
 
-export const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'B', 'H'];
+export const NOTE = getLang() === 'cs' ? ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'B', 'H'] : ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (midi) => NOTE[((Math.round(midi) % 12) + 12) % 12] + (Math.floor(Math.round(midi) / 12) - 1);
 
 export const icon = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;

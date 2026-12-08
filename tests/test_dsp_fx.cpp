@@ -164,3 +164,16 @@ TEST(denoiser_wet_path_lands_at_reported_latency) {
   }
   CHECK(std::abs(best - d.latencySamples()) <= 2);
 }
+
+#include "hlas/dsp/leveler.h"
+TEST(leveler_lifts_quiet_voice_and_holds_in_pauses) {
+  hlas::Leveler l; l.prepare(kSr); l.setTargetDb(-23.0f); l.setMaxGainDb(12.0f);
+  auto x = voice(96000, -35.0);  // "leaned back": 12 dB under target
+
+  for (int off = 0; off < 96000; off += 480) l.process(x.data() + off, 480, 0.9f);
+  CHECK(l.gainDb() > 8.0f && l.gainDb() <= 12.0f);
+  const float held = l.gainDb();
+  std::vector<float> noiseBlock(4800, 0.001f);
+  for (int off = 0; off < 4800; off += 480) l.process(noiseBlock.data() + off, 480, 0.05f);  // pause: no voice
+  CHECK(l.gainDb() == held);
+}

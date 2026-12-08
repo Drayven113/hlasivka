@@ -11,7 +11,7 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr float kBias = 2.0f;      // min-statistics under-estimates the mean power of smoothed noise
 constexpr float kSmoothPs = 0.85f; // periodogram smoothing for the tracker
 constexpr float kAlphaDd = 0.98f;  // decision-directed memory
-constexpr float kTempHold = 0.7f;  // gains may fall by at most 30 % per hop (no flutter)
+constexpr float kTempHold = 0.85f; // gains may fall by at most 15 % per hop (no flutter / "musical noise")
 constexpr float kNoiseFloor = 1e-12f;
 constexpr int kOutSize = 1024;     // output FIFO (power of two)
 }  // namespace

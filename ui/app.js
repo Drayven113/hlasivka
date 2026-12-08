@@ -1,10 +1,12 @@
 import hlas from './bridge.js';
 import { h, $, fmt, meter, seg, toast, modal } from './widgets.js';
 import { ico } from './icons.js';
+import { t, getLang, setLang } from './i18n.js';
 import studio from './studio.js';
 import scenes from './scenes.js';
 import soundtest from './soundtest.js';
 import effects from './effects.js';
+import voices, { quickList } from './voices.js';
 import pads from './pads.js';
 import mixer from './mixer.js';
 import settings from './settings.js';
@@ -35,7 +37,7 @@ export const store = {
 const emitChange = (what) => listeners.forEach((fn) => fn(what));
 export const call = async (method, args) => {
   const r = await hlas.call(method, args);
-  if (r && r.ok === false) toast('error', r.messageCs || 'Akce se nepovedla (' + (r.error || 'chyba') + ').');
+  if (r && r.ok === false) toast('error', r.messageCs || t('Akce se nepovedla (', 'Something went wrong (') + (r.error || 'error') + ').');
   return r || { ok: false };
 };
 export { hlas };
@@ -44,22 +46,34 @@ export { hlas };
 export const live = { meters: null, pitch: null, subs: { meters: new Set(), pitch: new Set(), 'calib.level': new Set() } };
 for (const ev of ['meters', 'pitch', 'calib.level']) hlas.on(ev, (p) => { live[ev] = p; live.subs[ev].forEach((f) => f(p)); });
 hlas.on('state', (s) => store.setState(s));
-hlas.on('toast', (t) => toast(t.kind || 'info', t.textCs));
+hlas.on('toast', (x) => toast(x.kind || 'info', x.textCs));
+
+// Scene switching used by the top bar, the widget and the studio row.
+export async function loadScene(id) {
+  const r = await call('profiles.load', { id });
+  if (r.ok) { await store.refresh(); toast('info', t('Scéna „', 'Scene "') + r.profile.name + t('“ je aktivní.', '" is active.')); }
+}
+export async function toggleMute() {
+  const r = await call('setMute', { on: !store.state.settings.mute });
+  if (r.ok) { store.state.settings.mute = r.mute; emitChange('state'); }
+}
 
 // ---------------------------------------------------------------- shell ------------------------------------------------
 const VIEWS = [
-  ['studio', 'Studio', 'sliders-horizontal', studio],
-  ['mixer', 'Mixer', 'audio-lines', mixer],
-  ['sceny', 'Scény', 'layers-plus', scenes],
-  ['test', 'Test zvuku', 'flask-conical', soundtest],
-  ['efekty', 'Efekty', 'wand-sparkles', effects],
-  ['soundboard', 'Soundboard', 'layout-grid', pads],
-  ['nastaveni', 'Nastavení', 'settings-2', settings],
+  ['studio', t('Studio', 'Studio'), 'sliders-horizontal', studio],
+  ['mixer', t('Mixer', 'Mixer'), 'audio-lines', mixer],
+  ['sceny', t('Scény', 'Scenes'), 'layers-plus', scenes],
+  ['hlasy', t('Změna hlasu', 'Voice changer'), 'venus', voices],
+  ['efekty', t('Efekty', 'Effects'), 'wand-sparkles', effects],
+  ['soundboard', t('Soundboard', 'Soundboard'), 'layout-grid', pads],
+  ['test', t('Test zvuku', 'Sound test'), 'flask-conical', soundtest],
+  ['nastaveni', t('Nastavení', 'Settings'), 'settings-2', settings],
 ];
 
 const navBtns = {};
 const views = {};
 function go(id) {
+  if (document.body.classList.contains('mini')) setMini(false);
   for (const [vid] of VIEWS) {
     views[vid].hidden = vid !== id;
     navBtns[vid].toggleAttribute('aria-current', vid === id);
@@ -71,34 +85,95 @@ function go(id) {
 }
 export const navigate = go;
 
+// Window chrome: the native frame is off, so dragging, min/max/close and the mini widget go through window.* calls.
+const win = (cmd, a) => hlas.call('window.' + cmd, a || {});
+function titleBar() {
+  const drag = h('div', { class: 'drag' }, h('img', { src: 'icon-64.png', alt: '' }), h('b', {}, 'Hlasivka'), h('span', { class: 'ver' }, ''));
+  drag.addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 1) win('drag'); });
+  drag.addEventListener('dblclick', () => win('toggleMaximize'));
+  const b = (icon, label, fn, cls = '') => h('button', { class: 'wbtn ' + cls, 'aria-label': label, title: label, html: ico(icon, 16), onclick: fn });
+  return h('header', { class: 'titlebar' }, drag,
+    b('picture-in-picture-2', t('Mini widget (vždy navrchu)', 'Mini widget (always on top)'), () => setMini(true)),
+    b('minus', t('Minimalizovat', 'Minimise'), () => win('minimize')),
+    b('maximize', t('Maximalizovat', 'Maximise'), () => win('toggleMaximize')),
+    b('x', t('Zavřít', 'Close'), () => win('close'), 'close'));
+}
+
+function setMini(on) {
+  document.body.classList.toggle('mini', on);
+  document.body.classList.remove('popopen');
+  win('mini', { on });
+}
+
+// Mini widget: live dot + in/out meters, Hlasivka/original, scene, soundboard, voice effects, latency, mute, expand.
+function widget() {
+  const dot = h('i', { class: 'dot' });
+  const mIn = meter(), mOut = meter();
+  const ab = seg([[false, 'Hlasivka'], [true, t('Původní', 'Original')]], false, (v) => call('setBypass', { on: v }), t('Porovnání', 'Compare'));
+  const scene = h('select', { 'aria-label': t('Scéna', 'Scene'), onchange: () => loadScene(scene.value) });
+  const lat = h('div', { class: 'lat num' });
+  const box = h('div', { class: 'popbox', role: 'menu' });
+  let popKind = null;
+  const pop = (kind) => {
+    const open = popKind !== kind || !document.body.classList.contains('popopen');
+    popKind = open ? kind : null;
+    document.body.classList.toggle('popopen', open);
+    win('mini', { on: true, height: open ? 340 : 84 });
+    if (!open) return;
+    if (kind === 'pads') {
+      const list = store.state.pads || [];
+      box.replaceChildren(...(list.length ? list.map((p) => h('button', { onclick: () => call('pads.play', { id: p.id }) }, ico('play', 14), p.name))
+        : [h('p', { class: 'muted', style: 'grid-column:1/-1;padding:8px' }, t('Zatím žádné zvuky. Přidej je v Soundboardu.', 'No sounds yet. Add some in the Soundboard.'))]),
+        h('button', { onclick: () => call('pads.stopAll') }, ico('square', 14), t('Zastavit vše', 'Stop all')));
+    } else renderFx();
+  };
+  const renderFx = () => box.replaceChildren(...quickList().map(([, name, icon, apply, active]) =>
+    h('button', { 'aria-pressed': String(active()), onclick: () => { store.edit(apply); renderFx(); } }, ico(icon, 14), name)));
+  const btn = (icon, label, fn) => h('button', { class: 'wb', 'aria-label': label, title: label, html: ico(icon, 17), onclick: fn });
+  const mute = btn('mic', t('Ztlumit mikrofon', 'Mute mic'), toggleMute);
+  const grip = h('div', { class: 'grip' }, h('img', { src: 'icon-64.png', alt: 'Hlasivka' }), dot);
+  grip.addEventListener('mousedown', (e) => { if (e.button === 0) win('drag'); });
+  live.subs.meters.add((m) => {
+    if (!document.body.classList.contains('mini')) return;
+    mIn.set(m.inputPeakDb); mOut.set(m.broadcastPeakDb);
+    dot.classList.toggle('on', !store.state.settings.mute && m.broadcastPeakDb > -70);
+    dot.classList.toggle('muted', !!store.state.settings.mute);
+    lat.innerHTML = t('Odposlech ', 'Monitor ') + '<b>' + fmt.num(m.monitorLatencyMs, 0) + ' ms</b><br>' + t('Vysílání ', 'Broadcast ') + '<b>' + fmt.num(m.broadcastLatencyMs, 0) + ' ms</b>';
+  });
+  store.on(() => {
+    const s = store.state;
+    scene.replaceChildren(...s.profiles.map((p) => h('option', { value: p.id }, p.name)));
+    scene.value = s.currentId;
+    ab.set(!!s.settings.bypass);
+    mute.setAttribute('aria-pressed', String(!!s.settings.mute));
+    mute.innerHTML = ico(s.settings.mute ? 'mic-off' : 'mic', 17);
+  });
+  const bar = h('div', { class: 'widget', role: 'toolbar', 'aria-label': 'Hlasivka widget' }, grip,
+    h('div', { class: 'lv', title: t('Vstup / výstup', 'In / out') }, mIn, mOut), ab, scene,
+    btn('layout-grid', 'Soundboard', () => pop('pads')), btn('venus', t('Změna hlasu', 'Voice changer'), () => pop('fx')),
+    lat, h('div', { style: 'flex:1' }), mute, btn('maximize-2', t('Zpět do aplikace', 'Back to the app'), () => setMini(false)));
+  // The list sits outside the bar: the bar's backdrop blur would clip a fixed child.
+  return h('div', { style: 'display:contents' }, bar, box);
+}
+
+
 function topBar() {
-  const live1 = h('div', { class: 'live', role: 'status' }, h('i'), h('span', {}, 'Vysílání'));
-  const prof = h('select', { 'aria-label': 'Profil', style: 'min-width:170px', onchange: async () => {
-    const r = await call('profiles.load', { id: prof.value });
-    if (r.ok) { store.state.profile = r.profile; store.state.currentId = r.profile.id; store.state.dirty = false; emitChange('state'); toast('info', 'Profil „' + r.profile.name + '“ je aktivní.'); }
-  } });
-  const ab = seg([[false, 'Hlasivka'], [true, 'Původní']], false, (v) => call('setBypass', { on: v }), 'Porovnání A/B');
-  const mute = h('button', { class: 'btn', id: 'muteBtn', title: 'Ztlumit hlas ve vysílání', onclick: async () => {
-    const r = await call('setMute', { on: !store.state.settings.mute });
-    if (r.ok) { store.state.settings.mute = r.mute; paintMute(); }
-  } });
+  const live1 = h('div', { class: 'live', role: 'status' }, h('i'), h('span', {}, t('Vysílání', 'On air')));
+  const prof = h('select', { 'aria-label': t('Scéna', 'Scene'), style: 'min-width:170px', onchange: () => loadScene(prof.value) });
+  const ab = seg([[false, 'Hlasivka'], [true, t('Původní', 'Original')]], false, (v) => call('setBypass', { on: v }), t('Porovnání A/B', 'A/B compare'));
+  const mute = h('button', { class: 'btn', id: 'muteBtn', title: t('Ztlumit mikrofon (nic se nesnímá)', 'Mute the mic (nothing is captured)'), onclick: toggleMute });
   const paintMute = () => {
     const m = store.state.settings.mute;
-    mute.innerHTML = ico(m ? 'mic-off' : 'mic', 18) + (m ? 'Ztlumeno' : 'Mikrofon');
+    mute.innerHTML = ico(m ? 'mic-off' : 'mic', 18) + (m ? t('Ztlumeno', 'Muted') : t('Mikrofon', 'Mic'));
     mute.classList.toggle('rec', m); mute.classList.toggle('dark', !m);
     mute.setAttribute('aria-pressed', String(m));
     live1.classList.toggle('muted', m);
-    live1.lastChild.textContent = m ? 'Ztlumeno' : 'Vysílání';
+    live1.lastChild.textContent = m ? t('Ztlumeno', 'Muted') : t('Vysílání', 'On air');
   };
   const mIn = meter(), mOut = meter();
   const latM = h('b', {}, '–'), latB = h('b', {}, '–');
-  const lat = h('span', { class: 'row full', style: 'gap:6px;flex-wrap:nowrap', title: 'Odhad zpoždění' }, h('span', { class: 'badge num' }, 'Odposlech ', latM), h('span', { class: 'badge num' }, 'Vysílání ', latB));
-  const mini = h('button', { class: 'btn ghost small', title: 'Mini režim', 'aria-label': 'Mini režim', 'aria-pressed': 'false', html: ico('minimize-2', 18), onclick: () => {
-    const on = !document.body.classList.contains('mini');
-    document.body.classList.toggle('mini', on);
-    mini.setAttribute('aria-pressed', String(on));
-    mini.innerHTML = ico(on ? 'maximize-2' : 'minimize-2', 18);
-  } });
+  const lat = h('span', { class: 'row full', style: 'gap:6px;flex-wrap:nowrap', title: t('Odhad zpoždění', 'Estimated latency') },
+    h('span', { class: 'badge num' }, t('Odposlech ', 'Monitor '), latM), h('span', { class: 'badge num' }, t('Vysílání ', 'Broadcast '), latB));
   live.subs.meters.add((m) => {
     mIn.set(m.inputPeakDb); mOut.set(m.broadcastPeakDb);
     live1.classList.toggle('on', !m.muted && m.broadcastPeakDb > -70);
@@ -113,16 +188,65 @@ function topBar() {
     paintMute();
   });
   return h('header', { class: 'top' }, live1, prof, ab,
-    h('div', { class: 'tmeters full', 'aria-label': 'Úrovně' }, h('span', {}, 'Vstup'), mIn, h('span', {}, 'Výstup'), mOut),
-    h('div', { class: 'grow' }), lat, mute, mini);
+    h('div', { class: 'tmeters full', 'aria-label': t('Úrovně', 'Levels') }, h('span', {}, t('Vstup', 'In')), mIn, h('span', {}, t('Výstup', 'Out')), mOut),
+    h('div', { class: 'grow' }), lat, mute);
+}
+
+// ---------------------------------------------------------------- onboarding ------------------------------------------
+function askLanguage() {
+  return new Promise((done) => {
+    const pick = async (l) => { close(); await call('setSettings', { language: l }); setLang(l); done(l); };
+    const close = modal('Hlasivka', h('div', { class: 'stack' },
+      h('p', { class: 'muted' }, 'Choose your language · Vyber si jazyk'),
+      h('div', { class: 'langpick' },
+        h('button', { onclick: () => pick('en') }, h('b', {}, 'English'), h('span', { class: 'note' }, 'Use English')),
+        h('button', { onclick: () => pick('cs') }, h('b', {}, 'Čeština'), h('span', { class: 'note' }, 'Používat česky')))), []);
+  });
+}
+
+export async function installCable(ab = false) {
+  toast('info', t('Připravuju virtuální mikrofon…', 'Setting up the virtual mic…'));
+  const r = await call('system.installCable', { ab });
+  if (r.ok) { toast('info', r.messageCs); await store.refresh(); }
+  return r;
+}
+
+function cableBanner() {
+  const s = store.state;
+  if (s.vbcableDetected || hlas.mock && !s.cableAutoInstall) return null;
+  const b = h('div', { class: 'banner', role: 'status' },
+    h('span', { class: 'ic', html: ico('mic-vocal', 20) }),
+    h('div', {}, h('b', {}, t('Ještě chybí virtuální mikrofon', 'The virtual mic is still missing')),
+      h('p', {}, t('Bez něj Discord ani hry upravený hlas neuslyší. Hlasivka si ho stáhne a nastaví sama, ty jen potvrdíš okna Windows.',
+        'Without it Discord and games can\'t hear your processed voice. Hlasivka downloads and sets it up for you, you just confirm the Windows prompts.'))),
+    h('div', { class: 'row', style: 'flex-wrap:nowrap' },
+      s.cableAutoInstall !== false && h('button', { class: 'btn primary small', onclick: async () => { const r = await installCable(false); if (r.ok) b.remove(); } }, ico('download', 16), t('Nastavit automaticky', 'Set up automatically')),
+      h('button', { class: 'btn ghost small', style: 'color:#d7e3fc', onclick: () => b.remove() }, t('Později', 'Later'))));
+  return b;
+}
+
+async function checkUpdate(bannerHost) {
+  const r = await hlas.call('update.check');
+  if (!r || !r.ok || !r.available) return;
+  const b = h('div', { class: 'banner', role: 'status' },
+    h('span', { class: 'ic', html: ico('cloud-download', 20) }),
+    h('div', {}, h('b', {}, t('Nová verze ', 'New version ') + r.version), h('p', {}, t('Stáhnu ji a nainstaluju, aplikace se sama restartuje.', 'I\'ll download and install it, the app restarts by itself.'))),
+    h('div', { class: 'row', style: 'flex-wrap:nowrap' },
+      h('button', { class: 'btn primary small', onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        toast('info', t('Stahuju aktualizaci…', 'Downloading the update…'));
+        await call('update.install');
+      } }, ico('download', 16), t('Aktualizovat', 'Update')),
+      h('button', { class: 'btn ghost small', style: 'color:#d7e3fc', onclick: () => b.remove() }, t('Později', 'Later'))));
+  bannerHost.prepend(b);
 }
 
 async function boot() {
   const root = $('#app');
-  const side = h('nav', { class: 'side', 'aria-label': 'Hlavní navigace' },
-    h('div', { class: 'brand', html: '<svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label="Hlasivka"><rect width="40" height="40" rx="13" fill="#0f1115"/><rect x="9" y="17" width="3.6" height="6" rx="1.8" fill="#ff7a1a"/><rect x="15.5" y="12" width="3.6" height="16" rx="1.8" fill="#fff"/><rect x="22" y="9" width="3.6" height="22" rx="1.8" fill="#10b3a3"/><rect x="28.4" y="14" width="3.6" height="12" rx="1.8" fill="#7c5cff"/></svg>' }),
-    h('button', { class: 'fab', title: 'Nová scéna', 'aria-label': 'Nová scéna', html: ico('plus', 24), onclick: () => { go('sceny'); window.dispatchEvent(new CustomEvent('hlas:newscene')); } }));
-  const main = h('div', { class: 'main' }, topBar());
+  const side = h('nav', { class: 'side', 'aria-label': t('Hlavní navigace', 'Main navigation') },
+    h('button', { class: 'fab', title: t('Nová scéna', 'New scene'), 'aria-label': t('Nová scéna', 'New scene'), html: ico('plus', 24), onclick: () => { go('sceny'); window.dispatchEvent(new CustomEvent('hlas:newscene')); } }));
+  const banners = h('div', { class: 'banners' });
+  const main = h('div', { class: 'main' }, h('div', {}, banners, topBar()));
   for (const [id, label, icoName] of VIEWS) {
     navBtns[id] = h('button', { class: 'nav', onclick: () => go(id), 'aria-label': label, html: ico(icoName, 21) });
     navBtns[id].append(h('span', {}, label));
@@ -130,11 +254,12 @@ async function boot() {
     views[id] = h('section', { class: 'view', id: 'v-' + id, 'aria-label': label, hidden: true });
     main.append(views[id]);
   }
-  side.append(h('div', { class: 'spacer' }), h('div', { class: 'ver' }, ''));
-  root.replaceChildren(h('div', { class: 'app' }, side, main));
+  root.replaceChildren(titleBar(), h('div', { class: 'app' }, side, main), widget());
   await store.refresh();
-  if (!store.state) { root.append(h('p', { style: 'padding:24px' }, 'Nepodařilo se spojit s audio enginem.')); return; }
-  side.querySelector('.ver').textContent = 'Verze ' + store.state.version + (hlas.mock ? ' (ukázková data)' : '');
+  if (!store.state) { root.append(h('p', { style: 'padding:24px' }, t('Nepodařilo se spojit s audio enginem.', 'Could not reach the audio engine.'))); return; }
+  // The engine is the source of truth for the language (it also translates its own messages).
+  if (store.state.settings.lang && store.state.settings.lang !== getLang()) { setLang(store.state.settings.lang); return; }
+  $('.titlebar .ver').textContent = 'v' + store.state.version + (hlas.mock ? ' · demo' : '');
   for (const [id, , , view] of VIEWS) view.mount(views[id]);
   emitChange('state');
   let start = location.hash.slice(1);
@@ -144,8 +269,12 @@ async function boot() {
   addEventListener('hashchange', () => { const id = location.hash.slice(1); if (views[id]) go(id); });
   addEventListener('keydown', (e) => {
     if (e.target.closest('input,select,textarea')) return;
-    if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') { e.preventDefault(); $('#muteBtn')?.click(); }
+    if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') { e.preventDefault(); toggleMute(); }
   });
+  if (store.state.settings.firstRun && !store.state.settings.language) await askLanguage();
+  const cb = cableBanner();
+  if (cb) banners.append(cb);
+  checkUpdate(banners);
   window.__hlasModal = modal;
 }
-boot().catch((e) => { console.error(e); document.body.textContent = 'Chyba při spuštění UI: ' + e.message; });
+boot().catch((e) => { console.error(e); document.body.textContent = 'UI error: ' + e.message; });

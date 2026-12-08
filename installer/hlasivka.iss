@@ -23,13 +23,24 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 SetupIconFile=..\app\resources\icon.ico
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+ShowLanguageDialog=auto
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "czech"; MessagesFile: "compiler:Languages\Czech.isl"
 
+[CustomMessages]
+english.DesktopIcon=Create a desktop shortcut
+czech.DesktopIcon=Vytvořit zástupce na ploše
+english.Autostart=Start Hlasivka with Windows (hidden in the tray)
+czech.Autostart=Spouštět Hlasivku s Windows (skrytě v liště)
+english.RunApp=Launch Hlasivka
+czech.RunApp=Spustit Hlasivku
+
 [Tasks]
-Name: "desktopicon"; Description: "Vytvořit zástupce na ploše"; Flags: unchecked
-Name: "autostart"; Description: "Spouštět Hlasivku s Windows (skrytě v liště)"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:Autostart}"; Flags: unchecked
 #if FileExists(AddBackslash(SourcePath) + "vbcable\VBCABLE_Setup_x64.exe")
 #define WithCable
 Name: "vbcable"; Description: "Nainstalovat VB-CABLE (virtuální mikrofon; donationware od VB-Audio, vb-cable.com)"
@@ -57,5 +68,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 #ifdef WithCable
 Filename: "{tmp}\vbcable\VBCABLE_Setup_x64.exe"; Parameters: "-i -h"; StatusMsg: "Instaluji VB-CABLE…"; Tasks: vbcable; Flags: waituntilterminated
 #endif
-Filename: "{app}\Hlasivka.exe"; Description: "Spustit Hlasivku"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Hlasivka.exe"; Description: "{cm:RunApp}"; Flags: nowait postinstall skipifsilent
+; In-app updates run this installer silently: start the new version again afterwards.
+Filename: "{app}\Hlasivka.exe"; Flags: nowait; Check: WizardSilent
 

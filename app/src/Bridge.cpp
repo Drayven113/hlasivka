@@ -1,6 +1,7 @@
 #include "Bridge.h"
 #include "I18n.h"
 #include "CableSetup.h"
+#include "HlasSoundsData.h"
 
 #include <cmath>
 #include <hlas/json.h>
@@ -269,7 +270,7 @@ var Bridge::metersVar()
     auto o = newObj();
     put (o, "inputPeakDb", m.inputPeakDb.load()); put (o, "inputRmsDb", m.inputRmsDb.load());
     put (o, "gateOpen", m.gateOpen.load()); put (o, "gateGainDb", m.gateGainDb.load());
-    put (o, "denoiseVad", m.denoiseVad.load()); put (o, "deesserReductionDb", m.deesserReductionDb.load());
+    put (o, "denoiseVad", m.denoiseVad.load()); put (o, "levelerGainDb", m.levelerGainDb.load()); put (o, "deesserReductionDb", m.deesserReductionDb.load());
     put (o, "compGainReductionDb", m.compGainReductionDb.load()); put (o, "limiterReductionDb", m.limiterReductionDb.load());
     put (o, "outputPeakDb", m.outputPeakDb.load()); put (o, "outputMomentaryLufs", m.outputMomentaryLufs.load());
     put (o, "outputShortTermLufs", m.outputShortTermLufs.load());
@@ -846,6 +847,24 @@ void Bridge::registerMethods()
         for (auto& p : eng.soundboard().pads()) if (p.id == id) put (o, "pad", padVar (p));
         return o;
     };
+    // Built-in sound: unpack the embedded WAV into the sounds folder (once), then add it like a user file.
+    sync["pads.addBuiltin"] = [this] (const var& a)
+    {
+        const auto id = getStr (a, "id");
+        for (int i = 0; i < HlasSoundsData::namedResourceListSize; ++i)
+        {
+            if (juce::String (HlasSoundsData::originalFilenames[i]) != id + ".wav") continue;
+            int size = 0;
+            const auto* data = HlasSoundsData::getNamedResource (HlasSoundsData::namedResourceList[i], size);
+            const auto dest = store.soundsDir().getChildFile ("builtin-" + id + ".wav");
+            if (! dest.existsAsFile() && ! dest.replaceWithData (data, (size_t) size))
+                return fail ("write_failed", T ("Zvuk se nepodařilo uložit.", "Could not save the sound."));
+            auto args = newObj();
+            put (args, "filePath", dest.getFullPathName()); put (args, "name", getStr (a, "name", id));
+            return sync["pads.add"] (args);
+        }
+        return fail ("not_found", T ("Zvuk neexistuje.", "The sound does not exist."));
+    };
     sync["pads.update"] = [this] (const var& a)
     {
         const auto id = getStr (a, "id");
@@ -1032,6 +1051,53 @@ void Bridge::registerMethods()
                    put (r, "messageCs", T ("Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený. V Discordu ho vyber jako vstup.",
                                           "Done! The virtual mic \"Hlasivka Mic\" is ready. Pick it as the input in Discord."));
                    done (r);
+               });
+    };
+
+    // ---- updates: GitHub Releases of Drayven113/hlasivka (tag vX.Y.Z with a Hlasivka-Setup.exe asset)
+    async["update.check"] = [this] (const var&, Done done)
+    {
+        auto res = std::make_shared<var> (okVar());
+        runBg ([res]
+               {
+                   const auto text = juce::URL ("https://api.github.com/repos/Drayven113/hlasivka/releases/latest")
+                                         .readEntireTextStream (false);
+                   const auto rel = juce::JSON::parse (text);
+                   const auto tag = rel["tag_name"].toString().trimCharactersAtStart ("vV");
+                   auto num = [] (const juce::String& v) { auto p = juce::StringArray::fromTokens (v, ".", ""); return p[0].getIntValue() * 1000000 + p[1].getIntValue() * 1000 + p[2].getIntValue(); };
+                   juce::String url;
+                   if (auto* assets = rel["assets"].getArray())
+                       for (auto& as : *assets)
+                           if (as["name"].toString().endsWithIgnoreCase ("Setup.exe")) url = as["browser_download_url"].toString();
+                   put (*res, "available", tag.isNotEmpty() && url.isNotEmpty() && num (tag) > num (hlas::versionString()));
+                   put (*res, "version", tag); put (*res, "url", url); put (*res, "notes", rel["body"].toString());
+               },
+               [this, res, done]
+               {
+                   if ((bool) (*res)["available"]) updateUrl = (*res)["url"].toString();
+                   done (*res);
+               });
+    };
+    async["update.install"] = [this] (const var&, Done done)
+    {
+        if (updateUrl.isEmpty()) { done (fail ("no_update", T ("Žádná aktualizace není k dispozici.", "No update is available."))); return; }
+        auto file = std::make_shared<juce::File> (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Hlasivka-Setup-update.exe"));
+        auto okFlag = std::make_shared<bool> (false);
+        const auto url = updateUrl;
+        runBg ([file, okFlag, url]
+               {
+                   juce::MemoryBlock mb;
+                   if (auto in = juce::URL (url).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (15000)))
+                       if (in->readIntoMemoryBlock (mb) > 100000) *okFlag = file->replaceWithData (mb.getData(), mb.getSize());
+               },
+               [file, okFlag, done]
+               {
+                   if (! *okFlag) { done (fail ("download_failed", T ("Stažení aktualizace se nepovedlo.", "Downloading the update failed."))); return; }
+                   // Silent install; the installer closes us, replaces the exe and starts the new version.
+                   if (! file->startAsProcess ("/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"))
+                   { done (fail ("launch_failed", T ("Instalátor se nepodařilo spustit.", "Could not start the installer."))); return; }
+                   done (okVar());
+                   juce::Timer::callAfterDelay (500, [] { juce::JUCEApplicationBase::quit(); });
                });
     };
 

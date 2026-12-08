@@ -74,10 +74,15 @@ struct ChainParams {
   } gate;
   struct Denoise {
     bool on = true;
-    float amount = 0.8f;
-    float spectralReductionDb = 18.0f;  // 0..30
+    float amount = 0.75f;
+    float spectralReductionDb = 12.0f;  // 0..30 (deeper floors start to sound watery / robotic)
     bool operator==(const Denoise&) const = default;
   } denoise;
+  struct Leveler {  // voice-only AGC: keeps your level when you move away from the mic
+    bool on = false;
+    float targetDb = -23.0f, maxGainDb = 12.0f;
+    bool operator==(const Leveler&) const = default;
+  } leveler;
   struct Deplosive {
     bool on = true;
     float thresholdDb = -30.0f;

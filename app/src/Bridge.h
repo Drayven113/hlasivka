@@ -176,7 +176,8 @@ private:
     void startEngine();
     void activate (const StoredProfile&);
     void saveSettings() { store.saveSettings (settings); }
-    void applyLanguage();  // sets hlas::gEnglish from settings.language ("" = system language)
+    void applyLanguage();
+    juce::String updateUrl;  // set by update.check when a newer release exists  // sets hlas::gEnglish from settings.language ("" = system language)
     void persistPads() { store.savePads (eng.soundboard().pads()); }
     juce::var coachFinish (const juce::String& exercise, double targetMidi, const std::vector<hlas::PitchFrame>& track);
     void runBg (std::function<void()> work, std::function<void()> finish);

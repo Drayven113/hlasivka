@@ -25,6 +25,7 @@ void clampParams(ChainParams& p) {
   cl(p.gate.holdMs, 0, 500); cl(p.gate.releaseMs, 5, 2000);
   cl(p.denoise.amount, 0, 1); cl(p.denoise.spectralReductionDb, 0, 30);
   cl(p.deplosive.thresholdDb, -60, 0);
+  cl(p.leveler.targetDb, -40, -10); cl(p.leveler.maxGainDb, 0, 18);
   cl(p.eq.hpfHz, 0, 500);
   cl(p.eq.lowShelf.freq, 20, 500); cl(p.eq.lowShelf.gainDb, -18, 18);
   for (auto& b : p.eq.bands) { cl(b.freq, 20, 20000); cl(b.gainDb, -18, 18); cl(b.q, 0.1f, 18); }
@@ -97,6 +98,7 @@ void io(Io& x, ChainParams& p) {
   x.obj("denoise", [&] {
     x.b("on", p.denoise.on); x.f("amount", p.denoise.amount); x.f("spectralReductionDb", p.denoise.spectralReductionDb);
   });
+  x.obj("leveler", [&] { x.b("on", p.leveler.on); x.f("targetDb", p.leveler.targetDb); x.f("maxGainDb", p.leveler.maxGainDb); });
   x.obj("deplosive", [&] { x.b("on", p.deplosive.on); x.f("thresholdDb", p.deplosive.thresholdDb); });
   x.obj("eq", [&] {
     x.b("on", p.eq.on); x.f("hpfHz", p.eq.hpfHz);
@@ -204,12 +206,14 @@ std::vector<Profile> builtinProfiles() {
 
   Profile& talk = v[1];  // Mluvení: the ChainParams defaults
   talk.name = L("Mluvení", "Talking"); talk.kind = ProfileKind::Speaking;
+  talk.params.leveler.on = true;
 
   Profile& stream = v[2];  // Stream
   stream.name = "Stream"; stream.kind = ProfileKind::Stream;
   {
     auto& p = stream.params;
-    p.denoise.amount = 0.9f;
+    p.denoise.amount = 0.85f;
+    p.leveler.on = true;
     p.comp.ratio = 4.0f; p.comp.thresholdDb = -24.0f; p.comp.makeupDb = 5.0f;
     p.saturation.on = true; p.saturation.driveDb = 3.0f; p.saturation.mix = 0.25f;
     p.output.targetLufs = -16.0f;

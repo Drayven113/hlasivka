@@ -56,6 +56,7 @@ void VoiceChain::prepare(double sampleRate, int maxBlock) {
   gate_.prepare(sr_, maxBlock_);
   denoiser_.prepare(sr_, maxBlock_);
   deplosive_.prepare(sr_, maxBlock_);
+  leveler_.prepare(sr_);
   eq_.prepare(sr_, maxBlock_);
   deesser_.prepare(sr_, maxBlock_);
   comp_.prepare(sr_, maxBlock_);
@@ -78,7 +79,7 @@ void VoiceChain::prepare(double sampleRate, int maxBlock) {
 }
 
 void VoiceChain::reset() {
-  gate_.reset(); denoiser_.reset(); deplosive_.reset(); eq_.reset(); deesser_.reset(); comp_.reset();
+  gate_.reset(); denoiser_.reset(); deplosive_.reset(); leveler_.reset(); eq_.reset(); deesser_.reset(); comp_.reset();
   sat_.reset(); effects_.reset(); limiter_.reset(); loudness_.reset();
   std::fill(dry_.begin(), dry_.end(), 0.0f);
   dryPos_ = 0;
@@ -99,6 +100,7 @@ void VoiceChain::applyAll() {
     denoiser_.setAmount(p.denoise.on ? p.denoise.amount : 0.0f);  // off keeps the (delay-compensated) dry path
     denoiser_.setSpectralReductionDb(p.denoise.spectralReductionDb);
   }
+  if (all || !(cur_.leveler == p.leveler)) { leveler_.setTargetDb(p.leveler.targetDb); leveler_.setMaxGainDb(p.leveler.maxGainDb); }
   if (all || !(cur_.deplosive == p.deplosive)) deplosive_.setThresholdDb(p.deplosive.thresholdDb);
   if (all || !(cur_.eq == p.eq)) applyEq(eq_, p.eq);
   if (all || !(cur_.deesser == p.deesser)) {
@@ -156,8 +158,11 @@ void VoiceChain::processChunk(float* d, int n) {
   // the chain
   const ChainParams& p = cur_;
   rampGain(d, n, inGain_, dbToGain(p.input.gainDb));
-  if (p.gate.on) gate_.process(d, n);
+  // Denoise first, then the voice leveler, then the gate: a quiet voice from further away is lifted before the gate
+  // decides, and the gate sees the cleaned signal (fewer false opens on noise).
   denoiser_.process(d, n);
+  if (p.leveler.on) leveler_.process(d, n, denoiser_.active() ? denoiser_.vadProbability() : -1.0f);
+  if (p.gate.on) gate_.process(d, n);
   if (p.deplosive.on) deplosive_.process(d, n);
   if (p.eq.on) eq_.process(d, n);
   if (p.deesser.on) deesser_.process(d, n);
@@ -170,6 +175,7 @@ void VoiceChain::processChunk(float* d, int n) {
   meters.gateOpen.store(!p.gate.on || gate_.isOpen(), std::memory_order_relaxed);
   meters.gateGainDb.store(p.gate.on ? gate_.currentGainDb() : 0.0f, std::memory_order_relaxed);
   meters.denoiseVad.store(denoiser_.vadProbability(), std::memory_order_relaxed);
+  meters.levelerGainDb.store(p.leveler.on ? leveler_.gainDb() : 0.0f, std::memory_order_relaxed);
   meters.deesserReductionDb.store(p.deesser.on ? deesser_.reductionDb() : 0.0f, std::memory_order_relaxed);
   meters.compGainReductionDb.store(p.comp.on ? comp_.gainReductionDb() : 0.0f, std::memory_order_relaxed);
   meters.limiterReductionDb.store(limiter_.gainReductionDb(), std::memory_order_relaxed);

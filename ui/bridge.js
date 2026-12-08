@@ -20,7 +20,8 @@ function defaultParams() {
   return {
     input: { gainDb: 4 },
     gate: { on: true, thresholdDb: -52, rangeDb: 25, attackMs: 2, holdMs: 80, releaseMs: 150 },
-    denoise: { on: true, amount: 0.8, spectralReductionDb: 18 },
+    denoise: { on: true, amount: 0.75, spectralReductionDb: 12 },
+    leveler: { on: true, targetDb: -23, maxGainDb: 12 },
     deplosive: { on: true, thresholdDb: -30 },
     eq: { on: true, hpfHz: 90, lowShelf: { freq: 150, gainDb: 0 },
       bands: [{ on: true, freq: 220, gainDb: -2.5, q: 1.2 }, { on: true, freq: 500, gainDb: -1, q: 1 }, { on: false, freq: 1000, gainDb: 0, q: 1 },
@@ -57,13 +58,15 @@ function makeMock() {
     { id: 'p2', name: 'Potlesk', file: 'applause.mp3', gainDb: -8, destinations: { broadcast: true, monitor: true }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: 'F6', colour: 3, playing: false },
     { id: 'p3', name: 'Ba dum tss', file: 'rimshot.wav', gainDb: -4, destinations: { broadcast: true, monitor: false }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: '', colour: 12, playing: false },
   ];
-  const settings = { monitor: { enabled: false, volumeDb: -6, source: 'direct' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
+  const lang = (() => { try { return localStorage.getItem('hlas.lang') || ((navigator.language || 'en').startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; } })();
+  const settings = { lang, language: lang, monitor: { enabled: false, volumeDb: -6, source: 'direct' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
   const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'Hlasivka Mic (VB-Audio Virtual Cable)', lowLatency: false, bufferSamples: 0 };
   const profileObj = (id) => ({ ...profiles.find((p) => p.id === id), createdIso: '2026-12-07T18:00:00Z', micNote: '', params: clone(paramsById[id]) });
   const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Exclusive Mode)' : 'Windows Audio', denoiserActive: true, mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice });
   const mixer = { mediaDevice: 'CABLE-B Output (VB-Audio Cable B)', chatDevice: 'CABLE-A Output (VB-Audio Cable A)', mediaDb: -6, chatDb: 0, micDb: 0, masterDb: -3, chatMix: 0.2, mediaMute: false, chatMute: false, masterMute: false };
   let meters = {};
-  const state = () => ({ version: '1.0.0-mock', running: true, vbcableDetected: true,
+  let cable = /cable=0/.test(location.search) ? false : true;
+  const state = () => ({ version: '0.2.0', running: true, vbcableDetected: cable, cableAutoInstall: true,
     devices: { types: ['Windows Audio', 'Windows Audio (Exclusive Mode)'], currentType: latency().deviceType, inputs: ['Mikrofon (USB Audio Device)', 'Mikrofon (Realtek Audio)', 'CABLE-A Output (VB-Audio Cable A)', 'CABLE-B Output (VB-Audio Cable B)'], outputs: ['Sluchátka (Realtek Audio)', 'Reproduktory (Realtek Audio)', 'Hlasivka Mic (VB-Audio Virtual Cable)', 'Hlasivka Chat (VB-Audio Cable A)', 'Hlasivka Media (VB-Audio Cable B)'] },
     selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty: false, latency: latency(), meters, pads: clone(pads), mixer: clone(mixer) });
 
@@ -74,7 +77,7 @@ function makeMock() {
     const talk = Math.max(0, Math.sin(t * 2.1) * 0.6 + Math.sin(t * 5.3) * 0.4);
     const inPk = -60 + talk * 50 + Math.random() * 3;
     const voiced = talk > 0.25;
-    meters = { inputPeakDb: inPk, inputRmsDb: inPk - 9, gateOpen: voiced, gateGainDb: voiced ? 0 : -25, denoiseVad: voiced ? 0.9 : 0.05,
+    meters = { levelerGainDb: voiced ? 3.5 + Math.sin(t) * 2 : 3.5, inputPeakDb: inPk, inputRmsDb: inPk - 9, gateOpen: voiced, gateGainDb: voiced ? 0 : -25, denoiseVad: voiced ? 0.9 : 0.05,
       deesserReductionDb: voiced && Math.random() > 0.8 ? 3 + Math.random() * 3 : 0, compGainReductionDb: voiced ? talk * 7 : 0, limiterReductionDb: talk > 0.95 ? 1.2 : 0,
       outputPeakDb: settings.mute ? -120 : inPk + 8, outputMomentaryLufs: voiced ? -16 - Math.random() * 2 : -40, outputShortTermLufs: -16.4,
       monitorPeakDb: settings.monitor.enabled ? inPk : -120, mediaPeakDb: mixer.mediaDevice && !mixer.mediaMute ? -18 + Math.sin(t * 3.1) * 6 + Math.random() * 3 + mixer.mediaDb : -120, chatPeakDb: mixer.chatDevice && !mixer.chatMute && Math.sin(t * 0.9) > 0 ? -16 + Math.random() * 8 + mixer.chatDb : -120, broadcastPeakDb: settings.mute ? -120 : inPk + 8, secondaryUnderruns: 0, cpuPercent: 6 + Math.random(),
@@ -104,7 +107,7 @@ function makeMock() {
     setBypass: (a) => { settings.bypass = !!a.on; return ok({ bypass: settings.bypass }); },
     setMute: (a) => { settings.mute = !!a.on; return ok({ mute: settings.mute }); },
     setPtt: (a) => { Object.assign(settings.ptt, a); return ok({ ptt: settings.ptt }); },
-    setSettings: (a) => { Object.assign(settings, a); return ok({ settings }); },
+    setSettings: (a) => { Object.assign(settings, a); if (a.language) settings.lang = a.language; return ok({ settings }); },
     'profiles.list': () => ok({ profiles, currentId }),
     'profiles.load': (a) => { currentId = a.id; return ok({ profile: profileObj(a.id) }); },
     'profiles.save': () => ok({ profile: profileObj(currentId) }),
@@ -150,7 +153,12 @@ function makeMock() {
     'system.setTray': (a) => ok({ tray: !!a.on }),
     'system.setGlobalHotkeys': (a) => ok({ globalHotkeys: !!a.on }),
     'system.repairAudio': () => ok({ messageCs: 'Zařízení znovu otevřena, VB-CABLE nalezen.', state: state() }),
-    about: () => ok({ name: 'Hlasivka', version: '1.0.0-mock', libraries: [] }),
+    about: () => ok({ name: 'Hlasivka', version: '0.2.0', libraries: [] }),
+    'system.installCable': async () => { await new Promise((r) => setTimeout(r, 1200)); cable = true; return ok({ messageCs: 'Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený.', state: state() }); },
+    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.3.0', url: '', notes: '' }),
+    'update.install': () => ok(),
+    'pads.addBuiltin': (a) => H['pads.add']({ name: a.name, filePath: 'builtin-' + a.id + '.wav' }),
+    'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(),
   };
   return {
     call: async (method, args = {}) => (H[method] ? H[method](args) : { ok: false, error: 'unknown_method' }),

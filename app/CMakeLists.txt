@@ -11,6 +11,9 @@ foreach(_f IN LISTS HLAS_UI_FILES)
     list(APPEND _hlas_seen "${_n}")
 endforeach()
 juce_add_binary_data(HlasUi HEADER_NAME HlasUiData.h NAMESPACE HlasUiData SOURCES ${HLAS_UI_FILES})
+# Built-in soundboard sounds (synthesized by tools/gen_sounds.py).
+file(GLOB HLAS_SOUND_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/resources/sounds/*.wav)
+juce_add_binary_data(HlasSounds HEADER_NAME HlasSoundsData.h NAMESPACE HlasSoundsData SOURCES ${HLAS_SOUND_FILES})
 set_target_properties(HlasUi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 juce_add_gui_app(Hlasivka
@@ -41,7 +44,7 @@ target_compile_definitions(Hlasivka PRIVATE
   JUCE_STRICT_REFCOUNTEDPOINTER=1)
 
 target_link_libraries(Hlasivka PRIVATE
-  HlasUi hlas_core
+  HlasUi HlasSounds hlas_core
   juce::juce_gui_extra juce::juce_audio_utils juce::juce_audio_devices
   juce::juce_audio_formats juce::juce_dsp
   juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

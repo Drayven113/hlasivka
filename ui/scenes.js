@@ -1,65 +1,134 @@
-import { store, call, live, navigate } from './app.js';
-import { h, fmt, meter, seg, toast, modal } from './widgets.js';
+import { store, call, live, navigate, loadScene } from './app.js';
+import { h, fmt, meter, seg, toggle, toast, modal } from './widgets.js';
 import { ico } from './icons.js';
+import { t } from './i18n.js';
 
 // A scene = a use case. It decides which tests the assistant runs, what the user reads/sings, and how the calibrated
 // chain is flavoured afterwards. Steps map to the engine's calibration steps (level, silence, reading, sibilance,
-// plosives, range); the UI wording changes per scene.
+// plosives, range); the wording changes per scene. "Quick" runs only silence + reading (about 25 s, no warm-up).
 const SPEAK = {
-  level: { title: 'Hlasitost', secs: 4, how: 'Mluv normálně, jako s kámošem na Discordu. Mikrofon měj tam, kde ho máš vždycky.', say: 'Ahoj, tady já. Zkouším, jak mi zní mikrofon, a za chvíli to bude znít jako ve studiu.' },
-  silence: { title: 'Ticho', secs: 5, how: 'Pět vteřin buď úplně potichu a nehýbej se. Změřím šum místnosti a mikrofonu.', say: 'Psst… jen poslouchám místnost.' },
-  reading: { title: 'Čtení', secs: 18, how: 'Přečti nahlas celý text svým normálním hlasem. Z něj poznám barvu tvého hlasu.', say: 'Příliš žluťoučký kůň úpěl ďábelské ódy. Na dvoře stál starý dřevěný vůz a vedle něj spal kocour. Ráno jsme vyrazili autobusem do Prahy, koupili jsme si čerstvé rohlíky a kafe.' },
-  sibilance: { title: 'Sykavky', secs: 6, how: 'Přečti větu plnou sykavek, klidně trochu důrazněji.', say: 'Sasanky a šeříky, čtyři sušené švestky a sto čistých stříbrných šišek.' },
-  plosives: { title: 'Výbušné hlásky', secs: 5, how: 'Pětkrát rychle za sebou, přímo do mikrofonu.', say: 'pa ta ka · pa ta ka · pa ta ka · pa ta ka · pa ta ka' },
+  level: { title: t('Hlasitost', 'Level'), secs: 4, how: t('Mluv normálně, jako s kámošem na Discordu. Mikrofon měj tam, kde ho máš vždycky.', 'Talk normally, like with a friend on Discord. Keep the mic where it always is.'),
+    say: t('Ahoj, tady já. Zkouším, jak mi zní mikrofon, a za chvíli to bude znít jako ve studiu.', 'Hey, it\'s me. I\'m testing how my mic sounds, and in a moment it will sound like a studio.') },
+  silence: { title: t('Ticho', 'Silence'), secs: 5, how: t('Pět vteřin buď úplně potichu a nehýbej se. Změřím šum místnosti a mikrofonu.', 'Stay completely quiet for five seconds. I\'ll measure the room and mic noise.'), say: t('Psst… jen poslouchám místnost.', 'Shh… just listening to the room.') },
+  reading: { title: t('Čtení', 'Reading'), secs: 18, how: t('Přečti nahlas celý text svým normálním hlasem. Z něj poznám barvu tvého hlasu.', 'Read the whole text aloud in your normal voice. It tells me the colour of your voice.'),
+    say: t('Příliš žluťoučký kůň úpěl ďábelské ódy. Na dvoře stál starý dřevěný vůz a vedle něj spal kocour. Ráno jsme vyrazili autobusem do Prahy, koupili jsme si čerstvé rohlíky a kafe.',
+      'The quick brown fox jumps over the lazy dog. An old wooden cart stood in the yard and a cat slept next to it. In the morning we took the bus into town and grabbed fresh bread and coffee.') },
+  sibilance: { title: t('Sykavky', 'Sibilance'), secs: 6, how: t('Přečti větu plnou sykavek, klidně trochu důrazněji.', 'Read a line full of s sounds, a little stronger than usual.'),
+    say: t('Sasanky a šeříky, čtyři sušené švestky a sto čistých stříbrných šišek.', 'She sells sixty silver seashells, so surely she sees the sea sparkle.') },
+  plosives: { title: t('Výbušné hlásky', 'Plosives'), secs: 5, how: t('Pětkrát rychle za sebou, přímo do mikrofonu.', 'Five times quickly, straight into the mic.'), say: 'pa ta ka · pa ta ka · pa ta ka · pa ta ka · pa ta ka' },
 };
 const SING = {
-  level: { title: 'Rozezpívání', secs: 5, how: 'Zazpívej pár vteřin pohodlně, jak normálně zpíváš. Žádný křik.', say: 'Na-na-na… cokoli, co tě napadne, v pohodlné výšce.' },
+  level: { title: t('Rozezpívání', 'Warm-up'), secs: 5, how: t('Zazpívej pár vteřin pohodlně, jak normálně zpíváš. Žádný křik.', 'Sing comfortably for a few seconds, the way you normally sing. No shouting.'), say: t('Na-na-na… cokoli, co tě napadne, v pohodlné výšce.', 'Na-na-na… anything, at a comfortable pitch.') },
   silence: SPEAK.silence,
-  reading: { title: 'Delší fráze', secs: 16, how: 'Zazpívej delší frázi, ideálně kus vlastní písničky. Z ní poznám barvu a dynamiku hlasu.', say: 'Klidně svoji písničku. Nebo: „Noc je dlouhá, město spí, já tu zpívám jen pro tebe a pro mě…“' },
-  range: { title: 'Nízko a vysoko', secs: 12, how: 'Začni nejnižším pohodlným tónem a plynule vyjeď až k nejvyššímu. Řídit tě bude nápověda.', say: 'Á — z hloubky nahoru (siréna)', cue: true },
-  sibilance: { title: 'Sykavky ve zpěvu', secs: 6, how: 'Zazpívej větu se spoustou „s“ a „š“.', say: 'Sníh se snáší, svíčky svítí, šeptám ti to tiše…' },
+  reading: { title: t('Delší fráze', 'Longer phrase'), secs: 16, how: t('Zazpívej delší frázi, ideálně kus vlastní písničky. Z ní poznám barvu a dynamiku hlasu.', 'Sing a longer phrase, ideally a part of your own song. It tells me your colour and dynamics.'),
+    say: t('Klidně svoji písničku. Nebo: „Noc je dlouhá, město spí, já tu zpívám jen pro tebe a pro mě…“', 'Your own song is perfect. Or: "The night is long, the city sleeps, I\'m singing just for you and me…"') },
+  range: { title: t('Nízko a vysoko', 'Low and high'), secs: 12, how: t('Začni nejnižším pohodlným tónem a plynule vyjeď až k nejvyššímu. Řídit tě bude nápověda.', 'Start on your lowest comfortable note and glide up to your highest. The cue guides you.'), say: t('Á — z hloubky nahoru (siréna)', 'Ahh — from low to high (siren)'), cue: true },
+  sibilance: { title: t('Sykavky ve zpěvu', 'Sung sibilance'), secs: 6, how: t('Zazpívej větu se spoustou „s“ a „š“.', 'Sing a line with lots of "s" and "sh".'), say: t('Sníh se snáší, svíčky svítí, šeptám ti to tiše…', 'Snow is softly settling, shining silver in the sky…') },
 };
 const RAP = {
-  level: { title: 'Flow', secs: 5, how: 'Zarapuj pár řádků v normální síle, jak bys nahrával.', say: 'Jedu svůj flow, beat mi buší v hlavě, každej řádek sedí, jako bych to psal pravě.' },
+  level: { title: 'Flow', secs: 5, how: t('Zarapuj pár řádků v normální síle, jak bys nahrával.', 'Rap a few lines at normal strength, like you\'re recording.'), say: t('Jedu svůj flow, beat mi buší v hlavě, každej řádek sedí, jako bych to psal pravě.', 'Riding my flow, the beat is in my head, every single line lands exactly like I said.') },
   silence: SPEAK.silence,
-  reading: { title: 'Verš', secs: 14, how: 'Zarapuj celý verš. Důraz na konce řádků je vítaný.', say: 'Ráno vstávám, káva, tlačím dál svůj sen, každej den je šance, nevzdám to ani jeden. Studio je můj chrám, mikrofon můj meč, a když spustím slova, zní to jako řeč.' },
-  plosives: { title: 'Bé a pé', secs: 5, how: 'Na rapu „P“ a „B“ hodně pumpují. Řekni důrazně:', say: 'Beat, bas, punč, pecka · beat, bas, punč, pecka · beat, bas, punč, pecka' },
+  reading: { title: t('Verš', 'Verse'), secs: 14, how: t('Zarapuj celý verš. Důraz na konce řádků je vítaný.', 'Rap a whole verse. Hitting the line endings hard is welcome.'),
+    say: t('Ráno vstávám, káva, tlačím dál svůj sen, každej den je šance, nevzdám to ani jeden. Studio je můj chrám, mikrofon můj meč, a když spustím slova, zní to jako řeč.',
+      'Wake up, coffee, chasing my dream, every day\'s a chance, nothing\'s as hard as it seems. The studio\'s my temple, the mic is my sword, and when the words drop, every bar hits the board.') },
+  plosives: { title: t('Bé a pé', 'B and P'), secs: 5, how: t('Na rapu „P“ a „B“ hodně pumpují. Řekni důrazně:', 'In rap, P and B pop a lot. Say it hard:'), say: t('Beat, bas, punč, pecka · beat, bas, punč, pecka · beat, bas, punč, pecka', 'Beat, bass, punch, pop · beat, bass, punch, pop · beat, bass, punch, pop') },
   sibilance: SPEAK.sibilance,
 };
 
+const off = (p) => { p.effects.autotune.on = false; p.effects.harmonizer.on = false; p.effects.pitch.on = false; p.effects.voiceFx.type = 0; };
 const SCENES = [
-  { id: 'talk', name: 'Mluvení a chat', icon: 'message-circle', c: 'var(--orange)', kind: 'speaking', desc: 'Discord, hry, videa. Čistá a přirozená řeč.', st: SPEAK, steps: ['level', 'silence', 'reading', 'sibilance', 'plosives'],
-    tweak: (p) => { p.effects.reverb.on = false; return []; } },
-  { id: 'call', name: 'Hovor', icon: 'phone', c: 'var(--sky)', kind: 'speaking', desc: 'Teams, Meet, telefon. Maximální srozumitelnost, žádný šum.', st: SPEAK, steps: ['level', 'silence', 'reading'],
-    tweak: (p) => { p.denoise.amount = Math.max(p.denoise.amount, 0.9); p.eq.hpfHz = Math.max(p.eq.hpfHz, 110); p.deesser.on = true; p.effects.reverb.on = false; p.saturation.on = false; return ['Silnější odšumění a dolní propust na 110 Hz, aby tě bylo slyšet i v hlučném hovoru.']; } },
-  { id: 'podcast', name: 'Podcast', icon: 'podcast', c: 'var(--violet)', kind: 'speaking', desc: 'Plný, blízký „rádiový“ hlas se stálou hlasitostí.', st: SPEAK, steps: ['level', 'silence', 'reading', 'sibilance', 'plosives'],
-    tweak: (p) => { p.eq.lowShelf.freq = 140; p.eq.lowShelf.gainDb = Math.min(p.eq.lowShelf.gainDb + 1.5, 6); p.comp.ratio = Math.min(p.comp.ratio + 0.5, 6); p.output.targetLufs = -16; return ['Přidal jsem 1,5 dB plnosti kolem 140 Hz a trochu víc komprese pro podcastový zvuk.']; } },
-  { id: 'stream', name: 'Stream', icon: 'radio', c: 'var(--rose)', kind: 'stream', desc: 'Twitch, YouTube. Hutný hlas, který se neztratí ve hře.', st: SPEAK, steps: ['level', 'silence', 'reading', 'sibilance', 'plosives'],
-    tweak: (p) => { p.saturation.on = true; p.saturation.driveDb = 4; p.saturation.mix = 0.3; p.comp.ratio = Math.min(p.comp.ratio * 1.2, 6); return ['Jemná saturace a víc komprese, aby hlas „seděl“ nad hrou.']; } },
-  { id: 'sing', name: 'Zpěv', icon: 'music-2', c: 'var(--teal)', kind: 'singing', desc: 'Živý zpěv. Dynamika, vzduch ve výškách, plate dozvuk.', st: SING, steps: ['level', 'silence', 'reading', 'range', 'sibilance'],
-    tweak: (p) => { p.effects.reverb.on = true; p.effects.reverb.type = 2; p.effects.reverb.mix = 0.14; p.effects.reverb.sizeS = 1.6; p.comp.ratio = Math.min(p.comp.ratio, 3); p.saturation.on = false; return ['Jemný plate dozvuk (14 %) a mírnější komprese, aby zpěv dýchal.']; } },
-  { id: 'rap', name: 'Rap', icon: 'mic-vocal', c: 'var(--lime)', kind: 'stream', desc: 'Úderný, srozumitelný a hustý hlas, který prorazí beat.', st: RAP, steps: ['level', 'silence', 'reading', 'plosives', 'sibilance'],
-    tweak: (p) => { p.comp.ratio = Math.min(p.comp.ratio * 1.4, 6); p.comp.attackMs = 5; p.deesser.maxReductionDb = Math.min(p.deesser.maxReductionDb + 3, 20);
+  { id: 'talk', name: t('Mluvení a chat', 'Talking & chat'), icon: 'message-circle', c: 'var(--orange)', kind: 'speaking', desc: t('Discord, hry, videa. Čistá a přirozená řeč.', 'Discord, games, videos. Clean, natural speech.'), st: SPEAK, steps: ['level', 'silence', 'reading', 'sibilance', 'plosives'],
+    tweak: (p) => { off(p); p.effects.reverb.on = false; p.leveler.on = true; return []; } },
+  { id: 'call', name: t('Hovor', 'Call'), icon: 'phone', c: 'var(--sky)', kind: 'speaking', desc: t('Teams, Meet, telefon. Maximální srozumitelnost, žádný šum.', 'Teams, Meet, phone. Maximum clarity, no noise.'), st: SPEAK, steps: ['level', 'silence', 'reading'],
+    tweak: (p) => { off(p); p.denoise.amount = Math.max(p.denoise.amount, 0.9); p.eq.hpfHz = Math.max(p.eq.hpfHz, 110); p.deesser.on = true; p.effects.reverb.on = false; p.saturation.on = false; p.leveler.on = true;
+      return [t('Silnější odšumění a dolní propust na 110 Hz, aby tě bylo slyšet i v hlučném hovoru.', 'Stronger noise removal and a 110 Hz low cut so you\'re clear even in a noisy call.')]; } },
+  { id: 'podcast', name: 'Podcast', icon: 'podcast', c: 'var(--violet)', kind: 'speaking', desc: t('Plný, blízký „rádiový“ hlas se stálou hlasitostí.', 'A full, close "radio" voice at a steady level.'), st: SPEAK, steps: ['level', 'silence', 'reading', 'sibilance', 'plosives'],
+    tweak: (p) => { off(p); p.eq.lowShelf.freq = 140; p.eq.lowShelf.gainDb = Math.min(p.eq.lowShelf.gainDb + 1.5, 6); p.comp.ratio = Math.min(p.comp.ratio + 0.5, 6); p.output.targetLufs = -16; p.leveler.on = true;
+      return [t('Přidal jsem 1,5 dB plnosti kolem 140 Hz a trochu víc komprese pro podcastový zvuk.', 'Added 1.5 dB of body around 140 Hz and a bit more compression for a podcast sound.')]; } },
+  { id: 'stream', name: 'Stream', icon: 'radio', c: 'var(--rose)', kind: 'stream', desc: t('Twitch, YouTube. Hutný hlas, který se neztratí ve hře.', 'Twitch, YouTube. A dense voice that cuts through the game.'), st: SPEAK, steps: ['level', 'silence', 'reading', 'sibilance', 'plosives'],
+    tweak: (p) => { off(p); p.saturation.on = true; p.saturation.driveDb = 4; p.saturation.mix = 0.3; p.comp.ratio = Math.min(p.comp.ratio * 1.2, 6); p.leveler.on = true;
+      return [t('Jemná saturace a víc komprese, aby hlas „seděl“ nad hrou.', 'Gentle saturation and more compression so your voice sits on top of the game.')]; } },
+  { id: 'sing', name: t('Zpěv', 'Singing'), icon: 'music-2', c: 'var(--teal)', kind: 'singing', desc: t('Živý zpěv. Dynamika, vzduch ve výškách, plate dozvuk.', 'Live singing. Dynamics, air in the highs, a plate reverb.'), st: SING, steps: ['level', 'silence', 'reading', 'range', 'sibilance'],
+    tweak: (p) => { off(p); p.effects.reverb.on = true; p.effects.reverb.type = 2; p.effects.reverb.mix = 0.14; p.effects.reverb.sizeS = 1.6; p.comp.ratio = Math.min(p.comp.ratio, 3); p.saturation.on = false; p.leveler.on = false;
+      return [t('Jemný plate dozvuk (14 %) a mírnější komprese, aby zpěv dýchal.', 'A soft plate reverb (14 %) and gentler compression so the vocal breathes.')]; } },
+  { id: 'rap', name: 'Rap', icon: 'mic-vocal', c: 'var(--lime)', kind: 'stream', desc: t('Úderný, srozumitelný a hustý hlas, který prorazí beat.', 'Punchy, clear and dense, cuts through the beat.'), st: RAP, steps: ['level', 'silence', 'reading', 'plosives', 'sibilance'],
+    tweak: (p) => { off(p); p.comp.ratio = Math.min(p.comp.ratio * 1.4, 6); p.comp.attackMs = 5; p.deesser.maxReductionDb = Math.min(p.deesser.maxReductionDb + 3, 20);
       const b = p.eq.bands.reduce((a, x) => (Math.abs(Math.log(x.freq / 3500)) < Math.abs(Math.log(a.freq / 3500)) ? x : a)); b.on = true; b.freq = 3500; b.gainDb = Math.min(b.gainDb + 2, 6); b.q = 1;
       p.saturation.on = true; p.saturation.driveDb = 3; p.saturation.mix = 0.25; p.effects.reverb.on = false;
-      return ['Rychlejší a silnější komprese, +2 dB prezence ve 3,5 kHz a silnější de-esser, aby slova prorazila beat.']; } },
-  { id: 'studio', name: 'Studio nahrávání', icon: 'disc-3', c: 'var(--blue)', kind: 'singing', desc: 'Nahrávání do DAW. Čistý, přirozený signál s rezervou.', st: SING, steps: ['level', 'silence', 'reading', 'range', 'sibilance'],
-    tweak: (p) => { p.comp.ratio = Math.min(p.comp.ratio, 2.2); p.saturation.on = false; p.effects.reverb.on = false; p.denoise.amount = Math.min(p.denoise.amount, 0.5); p.limiter.ceilingDb = -3; p.output.targetLufs = -18;
-      return ['Pro nahrávání nechávám zvuk přirozený: jemná komprese, bez dozvuku, limiter na −3 dB jako rezerva pro mix.']; } },
+      return [t('Rychlejší a silnější komprese, +2 dB prezence ve 3,5 kHz a silnější de-esser, aby slova prorazila beat.', 'Faster, harder compression, +2 dB presence at 3.5 kHz and a stronger de-esser so the words punch through.')]; } },
+  { id: 'studio', name: t('Studio (čistý hlas)', 'Studio (clean vocal)'), icon: 'disc-3', c: 'var(--blue)', kind: 'singing', desc: t('Pro nahrávání do FL Studia a jiných DAW. Čistý studiový hlas bez efektů, efekty si dáš v mixu.', 'For recording into FL Studio and other DAWs. A clean studio vocal with no effects, add them in your mix.'), st: SING, steps: ['level', 'silence', 'reading', 'range', 'sibilance'],
+    tweak: (p) => { off(p); p.comp.ratio = Math.min(p.comp.ratio, 2.2); p.saturation.on = false; p.effects.reverb.on = false; p.denoise.amount = Math.min(p.denoise.amount, 0.55); p.denoise.spectralReductionDb = Math.min(p.denoise.spectralReductionDb, 9); p.limiter.ceilingDb = -3; p.output.targetLufs = -18; p.leveler.on = false;
+      return [t('Pro nahrávání nechávám zvuk přirozený: jemné odšumění i komprese, žádné efekty, limiter na −3 dB jako rezerva pro mix.', 'For recording I keep it natural: gentle noise removal and compression, no effects, the limiter at −3 dB as headroom for the mix.')]; } },
 ];
 
 export const sceneMeta = (kind, name) => SCENES.find((s) => s.name === name) || SCENES.find((s) => s.kind === kind) || SCENES[0];
+
+// Effects a scene can carry, switchable before saving (e.g. singing with or without autotune).
+const FX_TOGGLES = [
+  ['autotune', 'Autotune', (p) => p.effects.autotune.on, (p, v) => { p.effects.autotune.on = v; }],
+  ['harm', t('Harmonizér', 'Harmonizer'), (p) => p.effects.harmonizer.on, (p, v) => { p.effects.harmonizer.on = v; if (v) p.effects.autotune.on = true; }],
+  ['reverb', t('Dozvuk', 'Reverb'), (p) => p.effects.reverb.on, (p, v) => { p.effects.reverb.on = v; }],
+  ['sat', t('Saturace (teplo)', 'Saturation (warmth)'), (p) => p.saturation.on, (p, v) => { p.saturation.on = v; }],
+  ['lev', t('Hlas na dálku', 'Distance voice'), (p) => p.leveler.on, (p, v) => { p.leveler.on = v; }],
+];
+
+// Scene maker: describe the sound in words; known words map to concrete chain changes (no cloud, no guessing).
+const MAKER = [
+  [/hlubok|deep|bass|basov|plný|full|warm|tepl/i, t('víc basů a plnosti', 'more low end and body'), (p) => { p.eq.lowShelf.freq = 140; p.eq.lowShelf.gainDb = Math.min(6, p.eq.lowShelf.gainDb + 2.5); }],
+  [/jasn|bright|crisp|ostr|clear|srozum/i, t('jasnější výšky', 'brighter highs'), (p) => { p.eq.highShelf.freq = 8000; p.eq.highShelf.gainDb = Math.min(6, p.eq.highShelf.gainDb + 2.5); }],
+  [/rádi|radio|podcast|broadcast/i, t('rádiová komprese', 'radio compression'), (p) => { p.comp.ratio = Math.max(p.comp.ratio, 4); p.comp.makeupDb = Math.max(p.comp.makeupDb, 5); p.leveler.on = true; }],
+  [/hluč|noisy|noise|šum|fan|větr|klávesn|keyboard/i, t('silné odšumění', 'strong noise removal'), (p) => { p.denoise.amount = 0.95; p.denoise.spectralReductionDb = 18; p.gate.rangeDb = 35; }],
+  [/přiroz|natural|čist|clean|studio|daw|fl/i, t('přirozený čistý zvuk bez efektů', 'natural clean sound, no effects'), (p) => { off(p); p.effects.reverb.on = false; p.denoise.amount = Math.min(p.denoise.amount, 0.55); p.comp.ratio = Math.min(p.comp.ratio, 2.5); }],
+  [/autotun|tune|t-pain/i, 'autotune', (p) => { p.effects.autotune.on = true; p.effects.autotune.retuneMs = 25; }],
+  [/robot/i, t('robotický autotune', 'robotic autotune'), (p) => { p.effects.autotune.on = true; p.effects.autotune.retuneMs = 0; }],
+  [/zpěv|zpív|sing|vocal|hall|ozvěn|echo|prostor|space|reverb/i, t('prostor (dozvuk)', 'space (reverb)'), (p) => { p.effects.reverb.on = true; p.effects.reverb.type = /hall|sál|ozvěn|echo/i.test(maker.value) ? 1 : 2; p.effects.reverb.mix = 0.18; }],
+  [/daleko|far|distance|opřen|lean|pohyb|move/i, t('vyrovnání hlasu na dálku', 'distance levelling'), (p) => { p.leveler.on = true; p.leveler.maxGainDb = 15; }],
+  [/agres|punch|úder|rap|hustý|dense|loud|hlasit/i, t('úderná komprese', 'punchy compression'), (p) => { p.comp.ratio = Math.max(p.comp.ratio, 4.5); p.comp.attackMs = 5; p.saturation.on = true; p.saturation.driveDb = 4; p.saturation.mix = 0.3; }],
+  [/jemn|soft|smooth|asmr|tich|quiet|calm|klid/i, t('jemný hladký zvuk', 'soft smooth sound'), (p) => { p.deesser.maxReductionDb = Math.max(p.deesser.maxReductionDb, 10); p.eq.highShelf.gainDb = Math.max(-6, p.eq.highShelf.gainDb - 1.5); p.comp.ratio = Math.min(p.comp.ratio, 3); }],
+];
+let maker = { value: '' };
 
 export default {
   mount(el) {
     const root = h('div', { class: 'wiz' });
     el.append(root);
-    let scene = null, idx = 0, timer = null;
+    let scene = null, idx = 0, timer = null, quick = false;
     const lvl = meter();
     live.subs['calib.level'].add((p) => lvl.set(p.peakDb));
     live.subs.meters.add((m) => { if (scene && !timer) lvl.set(m.inputPeakDb); });
-    const progress = () => h('div', { class: 'steps', style: '--c:' + scene.c, 'aria-hidden': 'true' }, ...scene.steps.map((_, i) => h('i', { class: i < idx ? 'done' : i === idx ? 'cur' : '' })));
+    const steps = () => (quick ? ['silence', 'reading'] : scene.steps);
+    const progress = () => h('div', { class: 'steps', style: '--c:' + scene.c, 'aria-hidden': 'true' }, ...steps().map((_, i) => h('i', { class: i < idx ? 'done' : i === idx ? 'cur' : '' })));
     const sceneOf = (kind, name) => SCENES.find((s) => s.name === name) || SCENES.find((s) => s.kind === kind) || SCENES[0];
+
+    function makerCard() {
+      maker = h('textarea', { class: 'input', rows: 2, style: 'width:100%;padding:12px 14px;resize:vertical;font-weight:600',
+        placeholder: t('Např. „hluboký rádiový hlas, v pokoji je hlučno a občas se opřu dál od mikrofonu“', 'E.g. "a deep radio voice, my room is noisy and I sometimes lean back from the mic"'), 'aria-label': t('Popis zvuku', 'Describe the sound') });
+      const hits = h('div', { class: 'tests', style: 'display:flex;gap:6px;flex-wrap:wrap' });
+      const name = h('input', { class: 'input', placeholder: t('Název scény', 'Scene name'), 'aria-label': t('Název scény', 'Scene name') });
+      const paint = () => {
+        const found = MAKER.filter(([re]) => re.test(maker.value));
+        hits.replaceChildren(...(found.length ? found.map(([, label]) => h('i', { style: 'font-style:normal;font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;background:var(--lav);color:var(--blue)' }, label))
+          : [h('span', { class: 'note' }, t('Piš, co chceš slyšet: hluboký, jasný, rádio, hlučno, přirozený, autotune, dozvuk, daleko od mikrofonu…', 'Type what you want to hear: deep, bright, radio, noisy, natural, autotune, reverb, far from the mic…'))]));
+        return found;
+      };
+      maker.addEventListener('input', paint);
+      const chips = [t('hluboký rádiový hlas', 'deep radio voice'), t('čistý přirozený do DAW', 'clean natural for my DAW'), t('hlučný pokoj', 'noisy room'), t('zpěv s autotune', 'singing with autotune'), t('jemné ASMR', 'soft ASMR')]
+        .map((c) => h('button', { class: 'btn small', onclick: () => { maker.value = (maker.value ? maker.value + ', ' : '') + c; paint(); } }, '+ ' + c));
+      const build = async () => {
+        const found = paint();
+        if (!found.length) return toast('warn', t('Nerozpoznal jsem žádné přání, zkus jiná slova.', 'No wishes recognised, try other words.'));
+        store.edit((p) => found.forEach(([, , fn]) => fn(p)));
+        const n = name.value.trim() || t('Moje scéna', 'My scene');
+        const r = await call('profiles.saveAs', { name: n, kind: /zpěv|sing|vocal/i.test(maker.value) ? 'singing' : 'speaking' });
+        if (r.ok) { await store.refresh(); toast('info', t('Scéna „', 'Scene "') + n + t('“ je hotová a běží. Doladit ji můžeš ve Studiu.', '" is ready and live. Fine-tune it in the Studio.')); home(); }
+      };
+      paint();
+      return h('div', { class: 'card stack', style: 'margin-top:28px;--c:var(--violet)' },
+        h('div', { class: 'row' }, h('span', { class: 'ic', html: ico('wand', 20) }), h('div', {}, h('h2', {}, 'Scene maker'),
+          h('p', { class: 'muted', style: 'font-size:14px' }, t('Bez testů. Napiš, jak chceš znít, a Hlasivka z tvé aktuální scény udělá novou.', 'No tests. Write how you want to sound and Hlasivka turns your current scene into a new one.')))),
+        maker, h('div', { class: 'row', style: 'gap:6px' }, ...chips), hits,
+        h('div', { class: 'row' }, name, h('button', { class: 'btn primary', onclick: build }, ico('sparkles', 18), t('Vytvořit scénu', 'Create scene'))));
+    }
 
     function home() {
       scene = null;
@@ -67,29 +136,31 @@ export default {
         const sc = sceneOf(p.kind, p.name), cur = p.id === store.state.currentId;
         return h('div', { class: 'card srow', style: '--c:' + sc.c },
           h('span', { class: 'ic', html: ico(sc.icon, 20) }),
-          h('div', {}, h('b', {}, p.name), h('div', { class: 'note' }, cur ? 'Právě aktivní' : p.hasNoiseProfile ? 'Kalibrovaná' : 'Výchozí')),
+          h('div', {}, h('b', {}, p.name), h('div', { class: 'note' }, cur ? t('Právě aktivní', 'Active now') : p.hasNoiseProfile ? t('Kalibrovaná', 'Calibrated') : t('Výchozí', 'Default'))),
           h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap' },
-            !cur && h('button', { class: 'btn small dark', onclick: async () => { const r = await call('profiles.load', { id: p.id }); if (r.ok) { await store.refresh(); toast('info', 'Scéna „' + p.name + '“ je aktivní.'); } } }, 'Použít'),
-            h('button', { class: 'btn small ghost', 'aria-label': 'Přejmenovat ' + p.name, html: ico('pencil', 16), onclick: () => rename(p) }),
-            store.state.profiles.length > 1 && h('button', { class: 'btn small ghost', 'aria-label': 'Smazat ' + p.name, html: ico('trash-2', 16), onclick: () => del(p) })));
+            !cur && h('button', { class: 'btn small dark', onclick: () => loadScene(p.id) }, t('Použít', 'Use')),
+            h('button', { class: 'btn small ghost', 'aria-label': t('Přejmenovat ', 'Rename ') + p.name, html: ico('pencil', 16), onclick: () => rename(p) }),
+            store.state.profiles.length > 1 && h('button', { class: 'btn small ghost', 'aria-label': t('Smazat ', 'Delete ') + p.name, html: ico('trash-2', 16), onclick: () => del(p) })));
       });
+      const q = seg([[false, t('Celý test', 'Full test')], [true, t('Rychle, bez rozezpívání (~25 s)', 'Quick, no warm-up (~25 s)')]], quick, (v) => { quick = v; }, t('Délka testu', 'Test length'));
       root.replaceChildren(
-        h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Scény'), h('p', {}, 'Vyber, na co teď mikrofon potřebuješ. Asistent tě provede pár krátkými testy na míru a z výsledku vytvoří novou scénu.'))),
+        h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Scény', 'Scenes')), h('p', {}, t('Vyber, na co teď mikrofon potřebuješ. Asistent tě provede pár krátkými testy na míru a z výsledku vytvoří novou scénu.', 'Pick what you need the mic for right now. The assistant runs a few short tailored tests and builds a new scene from the result.'))), q),
         h('div', { class: 'pick' }, ...SCENES.map((s) => h('button', { class: 'pickc', style: '--c:' + s.c, onclick: () => begin(s) },
           h('span', { class: 'ic', html: ico(s.icon, 26) }), h('b', {}, s.name), h('span', {}, s.desc),
           h('div', { class: 'tests' }, ...s.steps.map((k) => h('i', {}, s.st[k].title)))))),
-        h('h2', { style: 'margin:34px 0 14px' }, 'Tvoje scény'),
+        makerCard(),
+        h('h2', { style: 'margin:34px 0 14px' }, t('Tvoje scény', 'Your scenes')),
         h('div', { class: 'slist' }, ...list));
     }
     function rename(p) {
-      const inp = h('input', { class: 'input', value: p.name, 'aria-label': 'Název scény' });
-      modal('Přejmenovat scénu', h('label', { class: 'field' }, 'Název', inp), [['Zrušit', 'ghost'], ['Uložit', 'primary', async () => {
+      const inp = h('input', { class: 'input', value: p.name, 'aria-label': t('Název scény', 'Scene name') });
+      modal(t('Přejmenovat scénu', 'Rename scene'), h('label', { class: 'field' }, t('Název', 'Name'), inp), [[t('Zrušit', 'Cancel'), 'ghost'], [t('Uložit', 'Save'), 'primary', async () => {
         if (!inp.value.trim()) return false;
         const r = await call('profiles.rename', { id: p.id, name: inp.value.trim() }); if (r.ok) { await store.refresh(); home(); }
       }]]);
     }
     function del(p) {
-      modal('Smazat scénu „' + p.name + '“?', h('p', { class: 'muted' }, 'Scéna i její naučený šum místnosti zmizí. Nejde to vrátit.'), [['Zrušit', 'ghost'], ['Smazat', 'rec', async () => {
+      modal(t('Smazat scénu „', 'Delete scene "') + p.name + t('“?', '"?'), h('p', { class: 'muted' }, t('Scéna i její naučený šum místnosti zmizí. Nejde to vrátit.', 'The scene and its learned room noise will be gone. This can\'t be undone.')), [[t('Zrušit', 'Cancel'), 'ghost'], [t('Smazat', 'Delete'), 'rec', async () => {
         const r = await call('profiles.delete', { id: p.id }); if (r.ok) { await store.refresh(); home(); }
       }]]);
     }
@@ -100,67 +171,75 @@ export default {
       scene = s; idx = 0; step();
     }
     function step(report) {
-      const key = scene.steps[idx], st = scene.st[key];
+      const key = steps()[idx], st = scene.st[key];
       const bar = h('i'), time = h('span', { class: 'num muted' }, '');
-      const cue = st.cue ? h('div', { class: 'cue', style: '--c:' + scene.c, 'aria-live': 'polite' }, 'Připrav se na nejnižší tón') : null;
-      const recBtn = h('button', { class: 'btn rec', onclick: () => record(st, bar, time, recBtn, cue) }, ico('mic', 18), report ? 'Nahrát znovu' : 'Nahrát');
+      const cue = st.cue ? h('div', { class: 'cue', style: '--c:' + scene.c, 'aria-live': 'polite' }, t('Připrav se na nejnižší tón', 'Get ready for your lowest note')) : null;
+      const recBtn = h('button', { class: 'btn rec', onclick: () => record(st, bar, time, recBtn, cue) }, ico('mic', 18), report ? t('Nahrát znovu', 'Record again') : t('Nahrát', 'Record'));
       root.replaceChildren(
-        h('div', { class: 'row between' }, h('div', { class: 'row', style: '--c:' + scene.c }, h('span', { class: 'ic', html: ico(scene.icon, 20) }), h('h1', {}, st.title)), h('span', { class: 'muted' }, scene.name + ', krok ' + (idx + 1) + ' z ' + scene.steps.length)),
+        h('div', { class: 'row between' }, h('div', { class: 'row', style: '--c:' + scene.c }, h('span', { class: 'ic', html: ico(scene.icon, 20) }), h('h1', {}, st.title)),
+          h('span', { class: 'muted' }, scene.name + t(', krok ', ', step ') + (idx + 1) + t(' z ', ' of ') + steps().length)),
         progress(),
         h('div', { class: 'stack' },
           h('p', { style: 'font-size:17px' }, st.how),
           h('div', { class: 'say' }, st.say),
           cue,
-          h('div', { class: 'card stack' }, h('div', { class: 'row between' }, h('span', { class: 'muted' }, 'Úroveň mikrofonu'), time), lvl,
-            h('div', { class: 'recbar', role: 'progressbar', 'aria-label': 'Průběh nahrávání' }, bar)),
+          h('div', { class: 'card stack' }, h('div', { class: 'row between' }, h('span', { class: 'muted' }, t('Úroveň mikrofonu', 'Mic level')), time), lvl,
+            h('div', { class: 'recbar', role: 'progressbar', 'aria-label': t('Průběh nahrávání', 'Recording progress') }, bar)),
           report && h('div', { class: 'report ' + (report.ok ? 'good' : 'bad'), role: 'status' }, report.messageCs),
-          h('div', { class: 'row' }, recBtn, h('button', { class: 'btn ghost', onclick: cancel }, 'Zrušit'))));
+          h('div', { class: 'row' }, recBtn, h('button', { class: 'btn ghost', onclick: cancel }, t('Zrušit', 'Cancel')))));
       recBtn.focus();
     }
     async function record(st, bar, time, btn, cue) {
       btn.disabled = true;
-      const r = await call('calib.startStep', { step: scene.steps[idx] });
+      const r = await call('calib.startStep', { step: steps()[idx] });
       if (!r.ok) { btn.disabled = false; return; }
       const t0 = performance.now();
       await new Promise((done) => {
         timer = setInterval(() => {
-          const t = (performance.now() - t0) / 1000, f = t / st.secs;
+          const sec = (performance.now() - t0) / 1000, f = sec / st.secs;
           bar.style.width = Math.min(100, f * 100) + '%';
-          time.textContent = fmt.num(Math.max(0, st.secs - t), 1) + ' s';
-          if (cue) cue.textContent = f < 0.3 ? 'Nízko… drž nejnižší pohodlný tón' : f < 0.85 ? 'Teď plynule nahoru' : 'Až nahoru, pohodlně';
-          if (t >= st.secs) { clearInterval(timer); timer = null; done(); }
+          time.textContent = fmt.num(Math.max(0, st.secs - sec), 1) + ' s';
+          if (cue) cue.textContent = f < 0.3 ? t('Nízko… drž nejnižší pohodlný tón', 'Low… hold your lowest comfortable note') : f < 0.85 ? t('Teď plynule nahoru', 'Now glide up') : t('Až nahoru, pohodlně', 'All the way up, comfortably');
+          if (sec >= st.secs) { clearInterval(timer); timer = null; done(); }
         }, 50);
       });
       const s = await call('calib.stopStep');
       if (!s.ok) return step();
       if (!s.report.ok) return step(s.report);
       idx++;
-      if (idx < scene.steps.length) step(); else finish();
+      if (idx < steps().length) step(); else finish();
     }
     async function finish() {
-      root.replaceChildren(h('h1', {}, 'Ladím tvůj zvuk…'), h('p', { class: 'muted', style: 'margin-top:8px' }, 'Měřím šum, barvu hlasu, sykavky a dynamiku, přidám nastavení pro „' + scene.name + '“ a výsledek ověřím na tvé nahrávce.'));
+      root.replaceChildren(h('h1', {}, t('Ladím tvůj zvuk…', 'Tuning your sound…')), h('p', { class: 'muted', style: 'margin-top:8px' },
+        t('Měřím šum, barvu hlasu, sykavky a dynamiku, přidám nastavení pro „', 'Measuring noise, voice colour, sibilance and dynamics, adding the settings for "') + scene.name + t('“ a výsledek ověřím na tvé nahrávce.', '" and checking the result on your recording.')));
       const r = await call('calib.compute');
       if (!r.ok) return home();
       const params = JSON.parse(JSON.stringify(r.params));
       const extra = scene.tweak(params);
       store.edit((p) => Object.assign(p, params));
-      const name = h('input', { class: 'input', value: scene.name, 'aria-label': 'Název scény' });
-      const ab = seg([[false, 'S Hlasivkou'], [true, 'Původní']], false, (v) => call('setBypass', { on: v }), 'Porovnat');
+      const name = h('input', { class: 'input', value: scene.name, 'aria-label': t('Název scény', 'Scene name') });
+      const ab = seg([[false, t('S Hlasivkou', 'With Hlasivka')], [true, t('Původní', 'Original')]], false, (v) => call('setBypass', { on: v }), t('Porovnat', 'Compare'));
+      const fx = h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fill,minmax(200px,1fr))' }, ...FX_TOGGLES.map(([, label, get, set]) => {
+        const sw = toggle({ label, checked: get(params), onChange: (v) => { set(params, v); store.edit((p) => set(p, v)); } });
+        return h('label', { class: 'opt' }, sw, h('span', {}, label));
+      }));
       root.replaceChildren(
-        h('div', { class: 'row', style: '--c:' + scene.c }, h('span', { class: 'ic', html: ico('check', 22) }), h('h1', {}, 'Scéna je připravená')), progress(),
+        h('div', { class: 'row', style: '--c:' + scene.c }, h('span', { class: 'ic', html: ico('check', 22) }), h('h1', {}, t('Scéna je připravená', 'Your scene is ready'))), progress(),
         h('div', { class: 'stack' },
-          h('div', { class: 'explain' }, ...r.explanation.map((t) => h('p', {}, t)), ...extra.map((t) => h('p', { class: 'tw' }, t))),
-          h('div', { class: 'card stack' }, h('h3', {}, 'Poslechni si rozdíl'),
-            h('p', { class: 'muted' }, 'Nové nastavení už běží naživo. Přepínej, nebo si udělej nahrávku před a po v Testu zvuku.'),
-            h('div', { class: 'row' }, ab, h('button', { class: 'btn', onclick: () => navigate('test') }, ico('flask-conical', 18), 'Otevřít Test zvuku'))),
-          h('div', { class: 'card stack' }, h('h3', {}, 'Uložit scénu'), h('label', { class: 'field' }, 'Název', name),
+          h('div', { class: 'explain' }, ...r.explanation.map((x) => h('p', {}, x)), ...extra.map((x) => h('p', { class: 'tw' }, x))),
+          h('div', { class: 'card stack' }, h('h3', {}, t('Efekty v této scéně', 'Effects in this scene')),
+            h('p', { class: 'muted', style: 'font-size:14px' }, t('Zapni jen to, co chceš. Pro nahrávání do DAW nech všechno vypnuté.', 'Switch on only what you want. For recording into a DAW leave everything off.')), fx),
+          h('div', { class: 'card stack' }, h('h3', {}, t('Poslechni si rozdíl', 'Hear the difference')),
+            h('p', { class: 'muted' }, t('Nové nastavení už běží naživo. Přepínej, nebo si udělej nahrávku před a po v Testu zvuku.', 'The new settings are already live. Switch back and forth, or record a before/after in the Sound test.')),
+            h('div', { class: 'row' }, ab, h('button', { class: 'btn', onclick: () => navigate('test') }, ico('flask-conical', 18), t('Otevřít Test zvuku', 'Open Sound test')))),
+          h('div', { class: 'card stack' }, h('h3', {}, t('Uložit scénu', 'Save the scene')), h('label', { class: 'field' }, t('Název', 'Name'), name),
             h('div', { class: 'row' },
               h('button', { class: 'btn primary', onclick: async () => {
                 if (!name.value.trim()) return name.focus();
                 const a = await call('calib.apply', { name: name.value.trim(), kind: scene.kind, params });
-                if (a.ok) { call('setBypass', { on: false }); await store.refresh(); toast('info', 'Scéna „' + name.value.trim() + '“ je uložená a aktivní.'); home(); }
-              } }, ico('save', 18), 'Uložit a používat'),
-              h('button', { class: 'btn ghost', onclick: () => begin(scene) }, ico('rotate-ccw', 18), 'Zkusit znovu')))));
+                if (a.ok) { call('setBypass', { on: false }); await store.refresh(); toast('info', t('Scéna „', 'Scene "') + name.value.trim() + t('“ je uložená a aktivní.', '" is saved and active.')); home(); }
+              } }, ico('save', 18), t('Uložit a používat', 'Save and use')),
+              h('button', { class: 'btn ghost', onclick: () => begin(scene) }, ico('rotate-ccw', 18), t('Zkusit znovu', 'Try again'))))));
     }
     async function cancel() { clearInterval(timer); timer = null; await call('calib.cancel'); await store.refresh(); home(); }
 

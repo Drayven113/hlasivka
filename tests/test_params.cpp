@@ -26,7 +26,7 @@ uint64_t checksum(const Packet& p) {
 TEST(params_trivially_copyable_and_defaults) {
   static_assert(std::is_trivially_copyable_v<ChainParams>);
   ChainParams p;
-  CHECK(p.denoise.spectralReductionDb == 18.0f);
+  CHECK(p.denoise.spectralReductionDb == 12.0f);
   CHECK(p.effects.reverb.on == false && p.effects.pitch.on == false && p.effects.voiceFx.type == VoiceFxType::None);
   CHECK(p == ChainParams{});
 }

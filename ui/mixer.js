@@ -1,5 +1,6 @@
-import { store, call, live } from './app.js';
+import { store, call, live, installCable } from './app.js';
 import { h, fmt, fader, select } from './widgets.js';
+import { t } from './i18n.js';
 import { ico } from './icons.js';
 
 const ICONS = { master: 'headphones', media: 'tv-minimal-play', chat: 'message-circle', mic: 'mic' };
@@ -40,7 +41,7 @@ export default {
       b.paint = () => { const m = get(); b.setAttribute('aria-pressed', String(m)); b.innerHTML = ico(m ? 'volume-x' : 'volume-2', 18); };
       return b;
     };
-    const inputOpts = () => [['', 'Vypnuto'], ...store.state.devices.inputs.map((n) => [n, n])];
+    const inputOpts = () => [['', t('Vypnuto', 'Off')], ...store.state.devices.inputs.map((n) => [n, n])];
 
     const strips = {};
     function strip(key, title, colour, deviceEl, f, mute, status) {
@@ -52,58 +53,68 @@ export default {
       return s;
     }
 
-    const masterDev = select([['', 'Výchozí výstup Windows'], ...store.state.devices.outputs.map((n) => [n, n])], store.state.selected.monitorOutput,
-      async (v) => { const r = await call('setDevices', { monitorOutput: v }); if (r.ok) store.setState(r.state); }, 'Sluchátka');
-    const mediaDev = select(inputOpts(), M().mediaDevice || '', (v) => send({ mediaDevice: v }), 'Zdroj médií');
-    const chatDev = select(inputOpts(), M().chatDevice || '', (v) => send({ chatDevice: v }), 'Zdroj chatu');
+    const masterDev = select([['', t('Výchozí výstup Windows', 'Windows default output')], ...store.state.devices.outputs.map((n) => [n, n])], store.state.selected.monitorOutput,
+      async (v) => { const r = await call('setDevices', { monitorOutput: v }); if (r.ok) store.setState(r.state); }, t('Sluchátka', 'Headphones'));
+    const mediaDev = select(inputOpts(), M().mediaDevice || '', (v) => send({ mediaDevice: v }), t('Zdroj médií', 'Media source'));
+    const chatDev = select(inputOpts(), M().chatDevice || '', (v) => send({ chatDevice: v }), t('Zdroj chatu', 'Chat source'));
     const micInfo = h('div', {}, '');
 
     const grid = h('div', { class: 'mixer' },
       strip('master', 'Master', 'var(--ink)', masterDev,
-        vfader({ label: 'Master hlasitost', min: -60, max: 6, value: M().masterDb ?? 0, colour: 'var(--ink)', onInput: (v) => send({ masterDb: v }) }),
-        muteBtn('Ztlumit sluchátka', () => !!M().masterMute, () => send({ masterMute: !M().masterMute })), () => 'Sluchátka'),
-      strip('media', 'Média', 'var(--media)', mediaDev,
-        vfader({ label: 'Hlasitost médií', min: -60, max: 6, value: M().mediaDb ?? 0, colour: 'var(--media)', onInput: (v) => send({ mediaDb: v }) }),
-        muteBtn('Ztlumit média', () => !!M().mediaMute, () => send({ mediaMute: !M().mediaMute })),
-        () => (!M().mediaDevice ? 'Nepřipojeno' : store.state.latency.mediaOpen ? 'Připojeno' : 'Zařízení neodpovídá')),
+        vfader({ label: t('Master hlasitost', 'Master volume'), min: -60, max: 6, value: M().masterDb ?? 0, colour: 'var(--ink)', onInput: (v) => send({ masterDb: v }) }),
+        muteBtn(t('Ztlumit sluchátka', 'Mute headphones'), () => !!M().masterMute, () => send({ masterMute: !M().masterMute })), () => t('Sluchátka', 'Headphones')),
+      strip('media', t('Média', 'Media'), 'var(--media)', mediaDev,
+        vfader({ label: t('Hlasitost médií', 'Media volume'), min: -60, max: 6, value: M().mediaDb ?? 0, colour: 'var(--media)', onInput: (v) => send({ mediaDb: v }) }),
+        muteBtn(t('Ztlumit média', 'Mute media'), () => !!M().mediaMute, () => send({ mediaMute: !M().mediaMute })),
+        () => (!M().mediaDevice ? t('Nepřipojeno', 'Not connected') : store.state.latency.mediaOpen ? t('Připojeno', 'Connected') : t('Zařízení neodpovídá', 'Device not responding'))),
       strip('chat', 'Chat', 'var(--chat)', chatDev,
-        vfader({ label: 'Hlasitost chatu', min: -60, max: 6, value: M().chatDb ?? 0, colour: 'var(--chat)', onInput: (v) => send({ chatDb: v }) }),
-        muteBtn('Ztlumit chat', () => !!M().chatMute, () => send({ chatMute: !M().chatMute })),
-        () => (!M().chatDevice ? 'Nepřipojeno' : store.state.latency.chatOpen ? 'Připojeno' : 'Zařízení neodpovídá')),
+        vfader({ label: t('Hlasitost chatu', 'Chat volume'), min: -60, max: 6, value: M().chatDb ?? 0, colour: 'var(--chat)', onInput: (v) => send({ chatDb: v }) }),
+        muteBtn(t('Ztlumit chat', 'Mute chat'), () => !!M().chatMute, () => send({ chatMute: !M().chatMute })),
+        () => (!M().chatDevice ? t('Nepřipojeno', 'Not connected') : store.state.latency.chatOpen ? t('Připojeno', 'Connected') : t('Zařízení neodpovídá', 'Device not responding'))),
       strip('mic', 'Mic', 'var(--mic)', micInfo,
-        vfader({ label: 'Tvoje hlasitost ve vysílání', min: -60, max: 6, value: M().micDb ?? 0, colour: 'var(--mic)', onInput: (v) => send({ micDb: v }) }),
-        muteBtn('Ztlumit mikrofon', () => !!store.state.settings.mute, async () => { const r = await call('setMute', { on: !store.state.settings.mute }); if (r.ok) { store.state.settings.mute = r.mute; store.setState(store.state); } }),
-        () => 'Do vysílání'));
+        vfader({ label: t('Tvoje hlasitost ve vysílání', 'Your level on air'), min: -60, max: 6, value: M().micDb ?? 0, colour: 'var(--mic)', onInput: (v) => send({ micDb: v }) }),
+        muteBtn(t('Ztlumit mikrofon', 'Mute mic'), () => !!store.state.settings.mute, async () => { const r = await call('setMute', { on: !store.state.settings.mute }); if (r.ok) { store.state.settings.mute = r.mute; store.setState(store.state); } }),
+        () => t('Do vysílání', 'On air')));
 
     const mix = fader({ label: 'ChatMix', min: -1, max: 1, step: 0.01, value: M().chatMix ?? 0, def: 0,
-      format: (v) => (Math.abs(v) < 0.02 ? 'Vyrovnané' : v < 0 ? 'Víc médií' : 'Víc chatu'), onInput: (v) => send({ chatMix: v }) });
+      format: (v) => (Math.abs(v) < 0.02 ? t('Vyrovnané', 'Balanced') : v < 0 ? t('Víc médií', 'More media') : t('Víc chatu', 'More chat')), onInput: (v) => send({ chatMix: v }) });
     const chatmix = h('div', { class: 'chatmix' },
-      h('span', { class: 'row', style: 'gap:8px;color:var(--media);flex-wrap:nowrap', html: ico(ICONS.media, 20) + '<b style="color:var(--ink)">Média</b>' }),
+      h('span', { class: 'row', style: 'gap:8px;color:var(--media);flex-wrap:nowrap', html: ico(ICONS.media, 20) + '<b style="color:var(--ink)">' + t('Média', 'Media') + '</b>' }),
       mix,
       h('span', { class: 'row', style: 'gap:8px;color:var(--chat);flex-wrap:nowrap', html: '<b style="color:var(--ink)">Chat</b>' + ico(ICONS.chat, 20) }));
 
     const warn = h('div', { class: 'warnbox', role: 'status', hidden: true });
+    // Media / Chat need two extra virtual cables (VB-CABLE A+B). Hlasivka installs and renames them itself.
+    const findIn = (re) => store.state.devices.inputs.find((n) => re.test(n)) || '';
+    const autoPick = () => {
+      const patch = {};
+      if (!M().mediaDevice) patch.mediaDevice = findIn(/Hlasivka Media Return|CABLE-A Output/i);
+      if (!M().chatDevice) patch.chatDevice = findIn(/Hlasivka Chat Return|CABLE-B Output/i);
+      if (patch.mediaDevice || patch.chatDevice) send(patch);
+    };
     const guide = h('details', { class: 'card', open: !(M().mediaDevice || M().chatDevice) },
-      h('summary', { style: 'cursor:pointer;font-weight:700;font-size:17px' }, 'Jak dostat Discord do Chatu a hudbu do Médií'),
+      h('summary', { style: 'cursor:pointer;font-weight:700;font-size:17px' }, t('Nastavit Média a Chat', 'Set up Media and Chat')),
       h('div', { class: 'stack', style: 'margin-top:12px' },
-        h('p', { class: 'muted' }, 'Windows neumí přidat nové zvukové zařízení bez ovladače, takže kanály Média a Chat jedou přes virtuální kabely od VB-Audio. Hlasivka z nich poslouchá a míchá je do tvých sluchátek.'),
+        h('p', { class: 'muted' }, t('Kanály Média a Chat potřebují dva virtuální kabely (VB-CABLE A+B, donationware od VB-Audio). Hlasivka je stáhne, nainstaluje a přejmenuje na „Hlasivka Media“ a „Hlasivka Chat“. Ty jen potvrdíš okna Windows.',
+          'The Media and Chat channels need two virtual cables (VB-CABLE A+B, donationware by VB-Audio). Hlasivka downloads, installs and renames them to "Hlasivka Media" and "Hlasivka Chat". You just confirm the Windows prompts.')),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary', onclick: async () => { const r = await installCable(true); if (r.ok) autoPick(); } }, ico('download', 18), t('Nastavit automaticky', 'Set up automatically')),
+          h('button', { class: 'btn', onclick: autoPick }, ico('refresh-cw', 18), t('Najít zařízení', 'Find devices'))),
         h('ol', { class: 'guide' },
-          h('li', {}, 'Nainstaluj ', h('b', {}, 'VB-CABLE A+B'), ' z ', h('a', { href: 'https://vb-audio.com/Cable/', target: '_blank', rel: 'noopener', style: 'color:var(--chat)' }, 'vb-audio.com/Cable'), ' (donationware), vedle běžného VB-CABLE pro mikrofon. Restartuj PC.'),
-          h('li', {}, 'Ve Windows: Nastavení → Systém → Zvuk. Otevři ', h('b', {}, 'CABLE-A Input'), ' a přejmenuj ho na ', h('b', {}, 'Hlasivka Chat'), ', ', h('b', {}, 'CABLE-B Input'), ' na ', h('b', {}, 'Hlasivka Media'), ' a nahrávací ', h('b', {}, 'CABLE Output'), ' na ', h('b', {}, 'Hlasivka Mic'), '.'),
-          h('li', {}, 'Výchozí výstup Windows nastav na ', h('b', {}, 'Hlasivka Media'), '. Hudba, hry i prohlížeč pak půjdou do kanálu Média.'),
-          h('li', {}, 'V Discordu dej ', h('b', {}, 'Výstupní zařízení: Hlasivka Chat'), ' a ', h('b', {}, 'Vstupní zařízení: Hlasivka Mic'), '.'),
-          h('li', {}, 'Tady v Mixeru vyber u Médií ', h('b', {}, 'CABLE-B Output'), ', u Chatu ', h('b', {}, 'CABLE-A Output'), ' a u Masteru svoje sluchátka.')),
-        h('p', { class: 'note' }, 'Hlasivka musí běžet, jinak zvuk z Médií a Chatu neuslyšíš. Proto se zavřením okna schová do lišty.')));
+          h('li', {}, t('Výchozí výstup Windows nastav na ', 'Set the Windows default output to '), h('b', {}, 'Hlasivka Media'), t('. Hudba, hry i prohlížeč pak půjdou do Médií.', '. Music, games and the browser then go to Media.')),
+          h('li', {}, t('V Discordu: výstup ', 'In Discord: output '), h('b', {}, 'Hlasivka Chat'), t(', vstup ', ', input '), h('b', {}, 'Hlasivka Mic'), '.'),
+          h('li', {}, t('U Masteru tady vyber svoje sluchátka.', 'Pick your headphones on the Master strip here.'))),
+        h('p', { class: 'note' }, t('Hlasivka musí běžet, jinak zvuk z Médií a Chatu neuslyšíš. Proto se zavřením okna schová do lišty.', 'Hlasivka has to be running or you won\'t hear Media and Chat. That\'s why closing the window hides it in the tray.'))));
 
     function paint() {
       const m = M(), s = store.state;
       strips.master.f.setValue(m.masterDb ?? 0); strips.media.f.setValue(m.mediaDb ?? 0); strips.chat.f.setValue(m.chatDb ?? 0); strips.mic.f.setValue(m.micDb ?? 0);
       for (const k in strips) { strips[k].mute.paint(); strips[k].st.textContent = strips[k].status(); }
       mix.setValue(m.chatMix ?? 0);
-      micInfo.replaceChildren(h('span', {}, s.selected.input || 'Výchozí mikrofon'), h('br'), h('span', { class: 'note' }, 'Profil: ' + s.profile.name));
+      micInfo.replaceChildren(h('span', {}, s.selected.input || t('Výchozí mikrofon', 'Default mic')), h('br'), h('span', { class: 'note' }, t('Scéna: ', 'Scene: ') + s.profile.name));
       const loop = (m.mediaDevice || m.chatDevice) && !s.selected.monitorOutput;
       warn.hidden = !loop;
-      warn.textContent = 'U Masteru vyber konkrétní sluchátka. Když necháš „Výchozí výstup Windows“ a ten je nastavený na Hlasivka Media, zvuk by se točil dokola.';
+      warn.textContent = t('U Masteru vyber konkrétní sluchátka. Když necháš „Výchozí výstup Windows“ a ten je nastavený na Hlasivka Media, zvuk by se točil dokola.', 'Pick real headphones on the Master strip. If it stays on "Windows default output" while that is Hlasivka Media, the sound would loop.');
     }
     live.subs.meters.add((m) => {
       if (el.offsetParent === null) return;
@@ -116,14 +127,14 @@ export default {
       if (w !== 'state') return;
       masterDev.value = store.state.selected.monitorOutput;
       for (const [sel, k] of [[mediaDev, 'mediaDevice'], [chatDev, 'chatDevice']]) {
-        sel.replaceChildren(...inputOpts().map(([v, t]) => h('option', { value: v }, t)));
+        sel.replaceChildren(...inputOpts().map(([v, x]) => h('option', { value: v }, x)));
         sel.value = M()[k] || '';
       }
       paint();
     });
 
     el.append(
-      h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Mixer'), h('p', {}, 'Média, Chat a tvůj mikrofon na jednom místě. ChatMix jedním tahem přelije hlasitost mezi hrou nebo hudbou a kamarády.'))),
+      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Mixer', 'Mixer')), h('p', {}, t('Média, Chat a tvůj mikrofon na jednom místě. ChatMix jedním tahem přelije hlasitost mezi hrou nebo hudbou a kamarády.', 'Media, Chat and your mic in one place. ChatMix shifts the balance between game or music and your friends in one move.')))),
       warn, grid, chatmix, h('div', { style: 'height:14px' }), guide);
     if (!store.state.mixer) store.state.mixer = { mediaDevice: '', chatDevice: '', mediaDb: 0, chatDb: 0, micDb: 0, masterDb: 0, chatMix: 0 };
     paint();
