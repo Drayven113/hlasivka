@@ -75,13 +75,14 @@ export default {
     async function renderSystem() {
       const r = await hlas.call('system.get');
       const sup = r && r.ok !== false && r.error !== 'unknown_method';
-      const st = sup ? r : { autostart: false, tray: true, globalHotkeys: false };
+      const st = sup ? r : { autostart: false, tray: true, globalHotkeys: false, startupSound: true };
       const row = (label, sub, key, method) => h('label', { class: 'opt' },
         toggle({ label, checked: st[key], onChange: async (v) => { const x = await call(method, { on: v }); if (!x.ok) renderSystem(); } }), h('span', {}, h('b', {}, label), h('br'), h('span', { class: 'note' }, sub)));
       sysCard.replaceChildren(h('h2', {}, t('Systém', 'System')),
         sup ? h('div', { class: 'stack' },
           row(t('Spouštět s Windows', 'Start with Windows'), t('Hlasivka naběhne po přihlášení skrytá v oznamovací oblasti.', 'Hlasivka starts hidden in the tray after you sign in.'), 'autostart', 'system.setAutostart'),
           row(t('Zavřením schovat do lišty', 'Close to tray'), t('Křížek aplikaci neukončí, takže virtuální mikrofon dál funguje.', 'The X button doesn\'t quit, so the virtual mic keeps working.'), 'tray', 'system.setTray'),
+          row(t('Zvuk při spuštění', 'Startup sound'), t('Krátké whoosh, když se Hlasivka načítá. Při startu s Windows se nepřehrává.', 'A short whoosh while Hlasivka loads. It doesn\'t play when started with Windows.'), 'startupSound', 'system.setStartupSound'),
           row(t('Globální zkratky', 'Global shortcuts'), t('Zkratky fungují i ve hrách a jiných aplikacích.', 'Shortcuts work in games and other apps too.'), 'globalHotkeys', 'system.setGlobalHotkeys'))
           : h('p', { class: 'muted' }, t('Systémová integrace je dostupná jen ve Windows verzi.', 'System integration is only in the Windows version.')),
         h('h3', {}, t('Data', 'Data')),

@@ -260,6 +260,8 @@ async function checkUpdate(bannerHost) {
   bannerHost.prepend(b);
 }
 
+// Tells the native loading window the UI is drawn (once is enough, later calls are ignored).
+const ready = () => { try { call('window.ready', {}); } catch {} };
 async function boot() {
   const root = $('#app');
   const side = h('nav', { class: 'side', 'aria-label': t('Hlavní navigace', 'Main navigation') },
@@ -275,9 +277,9 @@ async function boot() {
   }
   root.replaceChildren(titleBar(), h('div', { class: 'app' }, side, main), widget());
   await store.refresh();
-  if (!store.state) { window.hlasSplashDone?.(); root.append(h('p', { style: 'padding:24px' }, t('Nepodařilo se spojit s audio enginem.', 'Could not reach the audio engine.'))); return; }
+  if (!store.state) { ready(); root.append(h('p', { style: 'padding:24px' }, t('Nepodařilo se spojit s audio enginem.', 'Could not reach the audio engine.'))); return; }
   // The engine is the source of truth for the language (it also translates its own messages).
-  if (store.state.settings.lang && store.state.settings.lang !== getLang()) { window.hlasSplashDone?.(); setLang(store.state.settings.lang); return; }
+  if (store.state.settings.lang && store.state.settings.lang !== getLang()) { ready(); setLang(store.state.settings.lang); return; }
   $('.titlebar .ver').textContent = 'v' + store.state.version + (hlas.mock ? ' · demo' : '');
   for (const [id, , , view] of VIEWS) view.mount(views[id]);
   emitChange('state');
@@ -290,12 +292,12 @@ async function boot() {
     if (e.target.closest('input,select,textarea')) return;
     if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') { e.preventDefault(); toggleMute(); }
   });
+  ready();  // the native loading window closes, the app window fades in
   if (store.state.settings.firstRun && !store.state.settings.language) await askLanguage();
   if (store.state.settings.firstRun) firstRunSetup();
   const cb = cableBanner();
   if (cb) banners.append(cb);
   checkUpdate(banners);
   window.__hlasModal = modal;
-  window.hlasSplashDone?.();
 }
-boot().catch((e) => { console.error(e); window.hlasSplashDone?.(); document.body.textContent = 'UI error: ' + e.message; });
+boot().catch((e) => { console.error(e); ready(); document.body.textContent = 'UI error: ' + e.message; });

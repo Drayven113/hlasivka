@@ -66,7 +66,7 @@ function makeMock() {
   const mixer = { mediaDevice: 'CABLE-A Output (VB-Audio Cable A)', chatDevice: 'CABLE-B Output (VB-Audio Cable B)', mediaEq: 0, chatEq: 0, shareMedia: false, shareDb: -12, duck: false, duckDb: -12, mediaDb: -6, chatDb: 0, micDb: 0, masterDb: -3, chatMix: 0.2, mediaMute: false, chatMute: false, masterMute: false };
   let meters = {};
   let cable = /cable=0/.test(location.search) ? false : true;
-  const state = () => ({ version: '0.4.6', running: true, vbcableDetected: cable, cableAutoInstall: true,
+  const state = () => ({ version: '0.4.7', running: true, vbcableDetected: cable, cableAutoInstall: true,
     devices: { types: ['Windows Audio', 'Windows Audio (Exclusive Mode)'], currentType: latency().deviceType, inputs: ['Mikrofon (USB Audio Device)', 'Mikrofon (Realtek Audio)', 'CABLE-A Output (VB-Audio Cable A)', 'CABLE-B Output (VB-Audio Cable B)'], speakers: ['Sluchátka (Realtek Audio)', 'Reproduktory (SteelSeries Arctis 1 Wireless)'], outputs: ['Sluchátka (Realtek Audio)', 'Reproduktory (SteelSeries Arctis 1 Wireless)', 'Hlasivka Mic Feed - do not use (VB-Audio Virtual Cable)', 'Hlasivka Chat (VB-Audio Cable A)', 'Hlasivka Media (VB-Audio Cable B)'] },
     selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty: false, latency: latency(), meters, pads: clone(pads), mixer: clone(mixer) });
 
@@ -148,16 +148,17 @@ function makeMock() {
     'test.analyze': () => { const env = (noise, gain) => Array.from({ length: 240 }, (_, i) => { const v = Math.max(0, Math.sin(i / 9) * Math.sin(i / 37)); return v > 0.15 ? v * gain : noise * (0.6 + Math.random() * 0.8); });
       return ok({ lengthS: 8, raw: { noiseDb: -47.5, voiceDb: -21.2, snrDb: 26.3, peakDb: -6.4, envelope: env(0.02, 0.35) }, processed: { noiseDb: -71.8, voiceDb: -14.1, snrDb: 57.7, peakDb: -1.0, envelope: env(0.0008, 0.8) } }); },
     'mixer.set': (a) => { Object.assign(mixer, a); return ok({ mixer: clone(mixer), mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice }); },
-    'system.get': () => ok({ autostart: false, tray: true, globalHotkeys: true, supported: true }),
+    'system.get': () => ok({ autostart: false, tray: true, globalHotkeys: true, startupSound: true, supported: true }),
+    'system.setStartupSound': (a) => ok({ startupSound: !!a.on }),
     'system.setAutostart': (a) => ok({ autostart: !!a.on }),
     'system.setTray': (a) => ok({ tray: !!a.on }),
     'system.setGlobalHotkeys': (a) => ok({ globalHotkeys: !!a.on }),
     'system.repairAudio': () => ok({ messageCs: 'Zařízení znovu otevřena, VB-CABLE nalezen.', state: state() }),
-    about: () => ok({ name: 'Hlasivka', version: '0.4.6', libraries: [] }),
+    about: () => ok({ name: 'Hlasivka', version: '0.4.7', libraries: [] }),
     'system.installCable': async () => { await new Promise((r) => setTimeout(r, 1200)); cable = true; return ok({ messageCs: 'Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený.', state: state() }); },
-    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.4.6', url: '', notes: '' }),
+    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.4.7', url: '', notes: '' }),
     'update.install': () => ok(),
-    'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(),
+    'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(), 'window.ready': () => ok(),
   };
   return {
     call: async (method, args = {}) => (H[method] ? H[method](args) : { ok: false, error: 'unknown_method' }),

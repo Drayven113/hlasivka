@@ -6,6 +6,8 @@
 #include "HlasUiData.h"
 #include "MainComponent.h"
 #include "SelfTest.h"
+#include "Splash.h"
+#include "Storage.h"
 
 namespace
 {
@@ -67,7 +69,13 @@ public:
             quit();
             return;
         }
-        window = std::make_unique<MainWindow> (getApplicationName(), ! commandLine.contains ("--minimized"));
+        std::unique_ptr<SplashWindow> splash;
+        if (! commandLine.contains ("--minimized"))  // autostart goes straight to the tray: no loading window, no sound
+        {
+            splash = std::make_unique<SplashWindow> (Storage (Storage::defaultRoot()).loadSettings().startupSound);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);  // let it paint before the web view blocks the thread
+        }
+        window = std::make_unique<MainWindow> (getApplicationName(), ! commandLine.contains ("--minimized"), std::move (splash));
     }
     MenuLook menuLook;
     void anotherInstanceStarted (const juce::String&) override { if (window != nullptr) window->showAndFocus(); }
@@ -98,9 +106,14 @@ private:
     class MainWindow final : public juce::DocumentWindow
     {
     public:
-        MainWindow (const juce::String& name, bool visible)
-            : DocumentWindow (name, juce::Colour (0xffedf0f5), DocumentWindow::allButtons)
+        MainWindow (const juce::String& name, bool visible, std::unique_ptr<SplashWindow> loading)
+            : DocumentWindow (name, juce::Colour (0xffedf0f5), DocumentWindow::allButtons), splash (std::move (loading))
         {
+            if (splash != nullptr)  // invisible (but loading) until the UI is ready, then it fades in over the loading window
+            {
+                setAlpha (0.0f);
+                splash->onDone = [this] { reveal(); };
+            }
             // Own title bar, drawn by the web UI (drag / min / max / close go through window.* calls).
             setUsingNativeTitleBar (false);
             setTitleBarHeight (0);
@@ -116,6 +129,15 @@ private:
             bridge.onSystemSettingsChanged = [this] { applySystem(); };
             applySystem();
             setVisible (visible || tray == nullptr);  // --minimized only makes sense with a tray icon
+        }
+
+        void reveal()
+        {
+            auto& anim = juce::Desktop::getInstance().getAnimator();
+            anim.animateComponent (this, getBounds(), 1.0f, 240, false, 1.0, 1.0);
+            anim.fadeOut (splash.get(), 240);
+            toFront (true);
+            juce::Timer::callAfterDelay (400, [safe = juce::Component::SafePointer<MainWindow> (this)] { if (safe != nullptr) safe->splash.reset(); });
         }
 
         void showAndFocus() { setVisible (true); setMinimised (false); toFront (true); }
@@ -139,6 +161,7 @@ private:
             else if (cmd == "window.toggleMaximize") setFullScreen (! isFullScreen());
             else if (cmd == "window.close") closeButtonPressed();
             else if (cmd == "window.drag") startNativeDrag();
+            else if (cmd == "window.ready") { if (splash != nullptr) splash->markReady(); }
             else if (cmd == "window.mini")
             {
                 const bool on = (bool) a["on"];
@@ -224,6 +247,7 @@ private:
                     T ("Tyto zkratky nejdou zaregistrovat (používá je jiná aplikace nebo nejsou podporované): ", "These shortcuts can't be registered (used by another app or unsupported): ") + failed.joinIntoString (", "));
         }
 
+        std::unique_ptr<SplashWindow> splash;
         MainComponent* content = nullptr;
         std::unique_ptr<Tray> tray;
         GlobalHotkeys hotkeys;

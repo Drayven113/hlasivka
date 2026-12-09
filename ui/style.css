@@ -412,6 +412,3 @@ p.note{color:#40507f;background:rgba(204,219,253,.38);border-radius:12px;padding
 .rec-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;background:var(--surf2)}
 
 /* intro */
-#splash{position:fixed;inset:0;z-index:999;background:#ebf4ff;display:grid;place-items:center;transition:opacity .45s var(--ease)}
-#splash video{width:100%;height:100%;object-fit:contain}
-#splash.out{opacity:0;pointer-events:none}

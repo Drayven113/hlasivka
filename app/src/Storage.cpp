@@ -82,6 +82,7 @@ juce::var AppSettings::toVar() const
     d->setProperty ("currentProfileId", currentProfileId);
     d->setProperty ("firstRun", firstRun);
     d->setProperty ("autostart", autostart);
+    d->setProperty ("startupSound", startupSound);
     d->setProperty ("trayOnClose", trayOnClose);
     d->setProperty ("globalHotkeys", globalHotkeys);
     d->setProperty ("language", language);
@@ -106,6 +107,7 @@ AppSettings AppSettings::fromVar (const juce::var& v)
     s.currentProfileId = str (v, "currentProfileId");
     s.firstRun = flag (v, "firstRun", true);
     s.autostart = flag (v, "autostart", false);
+    s.startupSound = flag (v, "startupSound", true);
     s.trayOnClose = flag (v, "trayOnClose", true);
     s.globalHotkeys = flag (v, "globalHotkeys", false);
     s.language = str (v, "language");

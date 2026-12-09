@@ -28,6 +28,7 @@ public:
 
     // Window helpers for the frameless main window (Windows only; no-ops elsewhere).
     static void roundCorners (void* nativeHandle);     // Windows 11 rounded corners + shadow
+    static void playWavAsync (const void* wavInMemory);  // plays a WAV that stays in memory (binary data) without blocking
 
     struct Impl;
 private:

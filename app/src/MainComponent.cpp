@@ -14,7 +14,6 @@ juce::String mimeFor (const juce::String& path)
     if (ext == "json") return "application/json";
     if (ext == "svg") return "image/svg+xml";
     if (ext == "png") return "image/png";
-    if (ext == "mp4") return "video/mp4";
     if (ext == "woff2") return "font/woff2";
     if (ext == "woff") return "font/woff";
     return "application/octet-stream";

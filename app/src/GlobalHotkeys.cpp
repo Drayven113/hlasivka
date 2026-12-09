@@ -5,6 +5,8 @@
   #define NOMINMAX
  #endif
  #include <windows.h>
+ #include <mmsystem.h>
+ #pragma comment(lib, "winmm.lib")
 #endif
 
 namespace
@@ -143,6 +145,11 @@ void GlobalHotkeys::roundCorners (void* h)
     }
 }
 
+void GlobalHotkeys::playWavAsync (const void* wav)
+{
+    PlaySoundW (static_cast<LPCWSTR> (wav), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
 GlobalHotkeys::GlobalHotkeys() : impl (std::make_unique<Impl>()) {}
 GlobalHotkeys::~GlobalHotkeys() = default;
 bool GlobalHotkeys::supported() { return true; }
@@ -159,6 +166,7 @@ void GlobalHotkeys::clear() { impl->apply ({}, {}); }
 
 struct GlobalHotkeys::Impl {};
 void GlobalHotkeys::roundCorners (void*) {}
+void GlobalHotkeys::playWavAsync (const void*) {}
 GlobalHotkeys::GlobalHotkeys() = default;
 GlobalHotkeys::~GlobalHotkeys() = default;
 bool GlobalHotkeys::supported() { return false; }

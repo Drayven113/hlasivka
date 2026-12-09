@@ -8,23 +8,7 @@
 <link rel="icon" href="data:,">
 </head>
 <body>
-<div id="splash" aria-hidden="true"><video muted playsinline preload="auto"></video></div>
 <div id="app"><p style="padding:24px;color:#b8a9c0">Načítám Hlasivku…</p></div>
-<script>
-// Intro: plays once per launch, stays until the app is ready (window.hlasSplashDone, called from boot).
-(function () {
-  var sp = document.getElementById('splash'), v = sp.querySelector('video'), ended = false, ready = false, gone = false;
-  var skip = false;
-  try { skip = matchMedia('(prefers-reduced-motion: reduce)').matches || sessionStorage.getItem('hlas.splash') === '1'; sessionStorage.setItem('hlas.splash', '1'); } catch (e) {}
-  function hide() { if (gone || !ended || !ready) return; gone = true; sp.classList.add('out'); setTimeout(function () { sp.remove(); }, 500); }
-  window.hlasSplashDone = function () { ready = true; hide(); };
-  if (skip) { ended = true; sp.style.display = 'none'; return; }
-  setTimeout(function () { ended = true; hide(); }, 6000);  // never hold the app hostage if the video can't play
-  v.addEventListener('ended', function () { ended = true; hide(); });
-  v.addEventListener('error', function () { ended = true; hide(); });
-  fetch('splash.mp4').then(function (r) { return r.blob(); }).then(function (b) { v.src = URL.createObjectURL(b); v.play().catch(function () { ended = true; hide(); }); }).catch(function () { ended = true; hide(); });
-})();
-</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

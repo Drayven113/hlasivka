@@ -975,7 +975,7 @@ void Bridge::registerMethods()
     auto sysReply = [this]
     {
         auto o = okVar();
-        put (o, "autostart", settings.autostart); put (o, "tray", settings.trayOnClose); put (o, "globalHotkeys", settings.globalHotkeys);
+        put (o, "autostart", settings.autostart); put (o, "tray", settings.trayOnClose); put (o, "globalHotkeys", settings.globalHotkeys); put (o, "startupSound", settings.startupSound);
            #if JUCE_WINDOWS
         put (o, "supported", true);
    #else
@@ -1004,6 +1004,11 @@ void Bridge::registerMethods()
     {
         settings.trayOnClose = getBool (a, "on", true); saveSettings();
         if (onSystemSettingsChanged) onSystemSettingsChanged();
+        return sysReply();
+    };
+    sync["system.setStartupSound"] = [this, sysReply] (const var& a)
+    {
+        settings.startupSound = getBool (a, "on", true); saveSettings();
         return sysReply();
     };
     sync["system.setGlobalHotkeys"] = [this, sysReply] (const var& a)

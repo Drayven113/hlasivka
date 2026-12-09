@@ -34,6 +34,7 @@ struct AppSettings
     juce::String currentProfileId;
     bool firstRun = true;
     bool autostart = false;               // HKCU Run entry (Windows)
+    bool startupSound = true;             // whoosh while the loading window shows
     bool trayOnClose = true;              // closing the window hides it to the tray, the virtual mic keeps working
     juce::String language;                 // "cs", "en" or "" = follow the system
     bool globalHotkeys = false;           // register hotkeys system-wide (Windows)

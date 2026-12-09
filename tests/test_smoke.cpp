@@ -6,7 +6,7 @@
 #include "hlas/version.h"
 #include "testing.h"
 
-TEST(version_string) { CHECK(std::strcmp(hlas::versionString(), "0.4.6") == 0); }
+TEST(version_string) { CHECK(std::strcmp(hlas::versionString(), "0.4.7") == 0); }
 
 TEST(rnnoise_links_and_runs) {
   DenoiseState* st = rnnoise_create(nullptr);
