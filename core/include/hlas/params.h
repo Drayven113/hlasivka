@@ -50,7 +50,7 @@ struct EffectsParams {
     bool on = false;
     ReverbType type = ReverbType::Room;
     float sizeS = 1.2f;  // decay time in seconds
-    float damping = 0.5f, preDelayMs = 15.0f, mix = 0.15f;
+    float damping = 0.5f, preDelayMs = 25.0f, mix = 0.15f;
     bool operator==(const Reverb&) const = default;
   } reverb;
   struct VoiceFx {

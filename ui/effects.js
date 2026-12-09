@@ -82,7 +82,7 @@ export default {
       h('label', { class: 'field' }, t('Typ', 'Type'), rtype),
       fx(t('Délka', 'Length'), () => E().reverb.sizeS, (e, v) => (e.reverb.sizeS = v), 0.2, 6, 0.05, (v) => fmt.num(v, 2) + ' s', 1.4),
       fx(t('Tlumení výšek', 'High damping'), () => E().reverb.damping, (e, v) => (e.reverb.damping = v), 0, 1, 0.01, fmt.pct, 0.5),
-      fx(t('Předzpoždění', 'Pre-delay'), () => E().reverb.preDelayMs, (e, v) => (e.reverb.preDelayMs = v), 0, 150, 1, fmt.ms, 20),
+      fx(t('Předzpoždění', 'Pre-delay'), () => E().reverb.preDelayMs, (e, v) => (e.reverb.preDelayMs = v), 0, 150, 1, fmt.ms, 25),
       fx('Mix', () => E().reverb.mix, (e, v) => (e.reverb.mix = v), 0, 1, 0.01, fmt.pct, 0.15));
 
     const vfx = h('article', { class: 'card stack', style: '--c:var(--rose)' }, h('span', { class: 'ic', html: ico('venus', 20) }), h('h2', {}, t('Změna hlasu', 'Voice changer')),

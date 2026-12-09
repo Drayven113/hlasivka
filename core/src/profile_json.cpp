@@ -200,7 +200,7 @@ std::vector<Profile> builtinProfiles() {
     p.deesser.thresholdDb = -26.0f;
     p.comp.ratio = 2.5f; p.comp.thresholdDb = -22.0f; p.comp.attackMs = 15.0f; p.comp.releaseMs = 150.0f; p.comp.makeupDb = 3.0f;
     p.effects.reverb.on = true; p.effects.reverb.type = ReverbType::Plate; p.effects.reverb.mix = 0.15f;
-    p.effects.reverb.sizeS = 1.8f;
+    p.effects.reverb.sizeS = 1.5f; p.effects.reverb.preDelayMs = 25.0f;  // vocal reverb: decay 0.8-1.6 s, pre-delay 20-40 ms (Meshplugins, 2026)
     p.macro.shape = 0.5f; p.macro.intensity = 0.4f;
   }
 
