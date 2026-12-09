@@ -1,5 +1,5 @@
 #include "hlas/version.h"
 
 namespace hlas {
-const char* versionString() { return "0.4.1"; }
+const char* versionString() { return "0.4.2"; }
 }
