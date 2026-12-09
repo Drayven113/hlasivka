@@ -92,6 +92,13 @@ export default {
         h('span', {}, h('b', {}, t('Poslat Média i do virtuálního mikrofonu', 'Send Media to the virtual mic too')), h('br'),
           h('span', { class: 'note' }, t('Ostatní (Discord, stream) uslyší tvoji hudbu nebo hru k hlasu. Vypnuto = slyšíš to jen ty. Do výstupu Windows proto vybírej Hlasivka Media, ne Mic Feed.', 'Others (Discord, stream) hear your music or game along with your voice. Off = only you hear it. Pick Hlasivka Media as the Windows output, never Mic Feed.')))),
       shareFader);
+    const duckFader = fader({ label: t('O kolik se média ztlumí', 'How far Media drops'), min: -20, max: -6, step: 1, value: M().duckDb ?? -12, def: -12, format: (v) => fmt.db(v), onInput: (v) => send({ duckDb: v }) });
+    const duckT = toggle({ label: t('Ztlumit média, když mluvíš', 'Lower Media while you speak'), checked: !!M().duck, onChange: (v) => send({ duck: v }) });
+    const duck = h('div', { class: 'card stack' },
+      h('label', { class: 'opt' }, duckT,
+        h('span', {}, h('b', {}, t('Ducking: hra nebo hudba se ztlumí pod tvým hlasem', 'Ducking: game or music dips under your voice')), h('br'),
+          h('span', { class: 'note' }, t('Když začneš mluvit, Média se ztlumí (slyšíš je ty i ostatní, pokud máš Mic feed) a po pauze se pomalu vrátí. Výchozích −12 dB je zvuk, který ještě drží atmosféru, ale hlas je jasně nad ním.', 'When you start talking, Media dips (for you and for others if Mic feed is on) and slowly comes back after a pause. The default −12 dB keeps the atmosphere but puts your voice clearly on top.')))),
+      duckFader);
     const warn = h('div', { class: 'warnbox', role: 'status', hidden: true });
     // Media / Chat need two extra virtual cables (VB-CABLE A+B). Hlasivka installs and renames them itself.
     const findIn = (re) => store.state.devices.inputs.find((n) => re.test(n)) || '';
@@ -122,7 +129,7 @@ export default {
       const m = M(), s = store.state;
       strips.master.f.setValue(m.masterDb ?? 0); strips.media.f.setValue(m.mediaDb ?? 0); strips.chat.f.setValue(m.chatDb ?? 0); strips.mic.f.setValue(m.micDb ?? 0);
       for (const k in strips) { strips[k].mute.paint(); strips[k].st.textContent = strips[k].status(); }
-      mix.setValue(m.chatMix ?? 0); shareFader.setValue?.(m.shareDb ?? -12); shareT.set(m.shareMedia);
+      mix.setValue(m.chatMix ?? 0); shareFader.setValue?.(m.shareDb ?? -12); shareT.set(m.shareMedia); duckFader.setValue?.(m.duckDb ?? -12); duckT.set(m.duck);
       micInfo.replaceChildren(h('span', {}, s.selected.input || t('Výchozí mikrofon', 'Default mic')), h('br'), h('span', { class: 'note' }, t('Scéna: ', 'Scene: ') + s.profile.name));
       const loop = (m.mediaDevice || m.chatDevice) && !s.selected.monitorOutput;
       warn.hidden = !loop;
@@ -147,7 +154,7 @@ export default {
 
     el.append(
       h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Mixer', 'Mixer')), h('p', {}, t('Média jsou hry, YouTube, Netflix a hudba, Chat je Discord nebo Teams. ChatMix jedním tahem přelije hlasitost mezi hrou a kamarády, Master ztlumí všechno.', 'Media is games, YouTube, Netflix and music, Chat is Discord or Teams. ChatMix shifts the balance between the game and your friends in one move, Master turns everything down.')))),
-      warn, grid, chatmix, h('div', { style: 'height:14px' }), share, h('div', { style: 'height:14px' }), guide);
+      warn, grid, chatmix, h('div', { style: 'height:14px' }), share, h('div', { style: 'height:14px' }), duck, h('div', { style: 'height:14px' }), guide);
     if (!store.state.mixer) store.state.mixer = { mediaDevice: '', chatDevice: '', mediaDb: 0, chatDb: 0, micDb: 0, masterDb: 0, chatMix: 0 };
     autoPick();
     paint();

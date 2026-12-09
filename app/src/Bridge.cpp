@@ -156,7 +156,7 @@ AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
     if (v.hasProperty ("chatDevice")) m.chatDevice = v["chatDevice"].toString();
     num ("mediaDb", m.mediaDb); num ("chatDb", m.chatDb); num ("micDb", m.micDb); num ("masterDb", m.masterDb); num ("chatMix", m.chatMix);
     flag ("mediaMute", m.mediaMute); flag ("chatMute", m.chatMute); flag ("masterMute", m.masterMute);
-    flag ("shareMedia", m.shareMedia); num ("shareDb", m.shareDb);
+    flag ("shareMedia", m.shareMedia); num ("shareDb", m.shareDb); flag ("duck", m.duck); num ("duckDb", m.duckDb);
     if (v.hasProperty ("mediaEq")) m.mediaEq = static_cast<int> (v["mediaEq"]);
     if (v.hasProperty ("chatEq")) m.chatEq = static_cast<int> (v["chatEq"]);
     return m;
@@ -168,7 +168,7 @@ juce::var mixerVar (const AudioEngine::Mixer& m)
     o->setProperty ("mediaDb", m.mediaDb); o->setProperty ("chatDb", m.chatDb); o->setProperty ("micDb", m.micDb);
     o->setProperty ("masterDb", m.masterDb); o->setProperty ("chatMix", m.chatMix);
     o->setProperty ("mediaMute", m.mediaMute); o->setProperty ("chatMute", m.chatMute); o->setProperty ("masterMute", m.masterMute);
-    o->setProperty ("shareMedia", m.shareMedia); o->setProperty ("shareDb", m.shareDb);
+    o->setProperty ("shareMedia", m.shareMedia); o->setProperty ("shareDb", m.shareDb); o->setProperty ("duck", m.duck); o->setProperty ("duckDb", m.duckDb);
     o->setProperty ("mediaEq", m.mediaEq); o->setProperty ("chatEq", m.chatEq);
     return juce::var (o);
 }

@@ -68,7 +68,8 @@ export default {
         h('ol', { class: 'guide' }, h('li', {}, t('Discord → Nastavení → ', 'Discord → Settings → '), h('b', {}, t('Hlas a video', 'Voice & Video')), '.'), h('li', {}, t('Vstupní zařízení: ', 'Input device: '), h('b', {}, 'Hlasivka Mic'), '.'),
           h('li', {}, t('Vypni v Discordu ', 'Turn off Discord\'s '), h('b', {}, t('potlačení šumu, echo cancellation a automatické zesílení', 'noise suppression, echo cancellation and automatic gain')), t(', Hlasivka to dělá líp.', ', Hlasivka does it better.')),
           h('li', {}, t('Citlivost vstupu nastav ručně nízko, třeba −60 dB (gate řeší Hlasivka).', 'Set input sensitivity manually low, e.g. −60 dB (Hlasivka handles the gate).'))),
-        h('p', { class: 'note' }, t('OBS: Zdroj zvukového vstupu → Hlasivka Mic. Hlasivka musí běžet, jinak bude virtuální mikrofon potichu.', 'OBS: Audio input capture → Hlasivka Mic. Hlasivka has to be running or the virtual mic stays silent.')));
+        h('p', { class: 'note' }, t('OBS: Zdroj zvukového vstupu → Hlasivka Mic. Hlasivka musí běžet, jinak bude virtuální mikrofon potichu.', 'OBS: Audio input capture → Hlasivka Mic. Hlasivka has to be running or the virtual mic stays silent.')),
+        h('p', { class: 'note' }, t('Zoom: Nastavení → Zvuk → Pokročilé → zapni Původní zvuk (Original Sound) a mikrofon nastav na Hlasivka Mic. Teams: v zařízeních vyber Hlasivka Mic a potlačení šumu dej na Nízké nebo Vypnuto.', 'Zoom: Settings → Audio → Advanced → turn on Original Sound and pick Hlasivka Mic. Teams: pick Hlasivka Mic in the device settings and set noise suppression to Low or Off.')));
     }
 
     async function renderSystem() {

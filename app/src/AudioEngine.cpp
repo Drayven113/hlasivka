@@ -193,6 +193,7 @@ void AudioEngine::updateMixGains()
     mediaG = g (mix.mediaDb, mix.mediaMute) * (cm > 0.0f ? 1.0f - cm : 1.0f);
     chatG = g (mix.chatDb, mix.chatMute) * (cm < 0.0f ? 1.0f + cm : 1.0f);
     shareG = mix.shareMedia ? juce::Decibels::decibelsToGain (juce::jlimit (-40.0f, 0.0f, mix.shareDb)) : 0.0f;
+    duckG = mix.duck ? juce::Decibels::decibelsToGain (juce::jlimit (-20.0f, -3.0f, mix.duckDb)) : 1.0f;
     mediaEqWant = juce::jlimit (0, 3, mix.mediaEq); chatEqWant = juce::jlimit (0, 1, mix.chatEq);
     micG = juce::Decibels::decibelsToGain (mix.micDb, -60.0f);
     masterG = g (mix.masterDb, mix.masterMute);
@@ -434,6 +435,23 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
             if (mediaEqHave > 0 && mOn) for (auto& b : meq[c]) b.process (buf[0], n);
             if (chatEqHave > 0 && cOn) for (auto& b : ceq[c]) b.process (buf[1], n);
         }
+    // Ducking: Media drops while you speak. Voice = last block of the processed mic (gated, denoised) above -40 dBFS.
+    // Attack ~25 ms, hold 0.4 s, release ~0.8 s (Auphonic / OBS sidechain values), so words never pump.
+    if (mOn)
+    {
+        const float dg = duckG.load (std::memory_order_relaxed);
+        float vp = 0.0f;
+        for (int i = 0; i < n; ++i) vp = juce::jmax (vp, std::abs (bcBuf[static_cast<size_t> (i)]));
+        duckHold = vp > 0.01f ? 0.4f * static_cast<float> (sr) : duckHold - static_cast<float> (n);
+        const float target = (dg < 1.0f && duckHold > 0.0f) ? dg : 1.0f;
+        const float k = std::exp (-1.0f / ((target < duckCur ? 0.025f : 0.8f) * static_cast<float> (sr)));
+        if (duckCur != 1.0f || target != 1.0f)
+            for (int i = 0; i < n; ++i)
+            {
+                duckCur = target + (duckCur - target) * k;
+                medL[static_cast<size_t> (i)] *= duckCur; medR[static_cast<size_t> (i)] *= duckCur;
+            }
+    }
     const float sg = mOn ? shareG.load (std::memory_order_relaxed) : 0.0f;
     for (int i = 0; i < n; ++i) shareBuf[static_cast<size_t> (i)] = sg * 0.5f * (medL[static_cast<size_t> (i)] + medR[static_cast<size_t> (i)]);
     shareIdx = sg > 0.0f ? 0 : -1;

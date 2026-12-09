@@ -65,6 +65,8 @@ public:
         int chatEq = 0;         // 0 off, 1 voice clarity
         bool shareMedia = false;  // also send Media into the virtual mic (others hear your music / game)
         float shareDb = -12.0f;
+        bool duck = false;       // lower Media while you speak
+        float duckDb = -12.0f;   // how far Media drops (-6..-20)
     };
 
     AudioEngine();
@@ -163,6 +165,8 @@ private:
     std::vector<float> shareBuf, shareTmp;  // Media (mono) shared into the virtual mic, per callback / per chunk
     int shareIdx = 0;
     std::atomic<float> shareG { 0.0f };
+    std::atomic<float> duckG { 1.0f };  // 1 = ducking off, else the linear gain Media drops to while you speak
+    float duckCur = 1.0f, duckHold = 0.0f;
     std::atomic<int> mediaEqWant { 0 }, chatEqWant { 0 };
     int mediaEqHave = -1, chatEqHave = -1;
     hlas::Biquad meq[2][3], ceq[2][3];  // [L/R][stage]
