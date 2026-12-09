@@ -38,7 +38,7 @@ const RAP = {
 const BEAT = {
   level: { title: t('Kopák a virbl', 'Kick and snare'), secs: 5, how: t('Dej pár úderů naplno, tak jak hraješ: kopák (b), virbl (pf), hajtka (ts).', 'Play a few full hits the way you perform: kick (b), snare (pf), hi-hat (ts).'), say: 'b · ts · pf · ts · b · b · pf · ts' },
   silence: SPEAK.silence,
-  reading: { title: t('Rytmus', 'Groove'), secs: 12, how: t('Zahraj celý rytmus aspoň 10 vteřin, klidně s basem a zvuky navíc.', 'Play a full groove for at least 10 seconds, bass and extra sounds welcome.'), say: 'b ts pf ts · b b pf ts · b ts pf ts · b b pf (bass)' },
+  reading: { title: t('Rytmus', 'Groove'), secs: 12, how: t('Zahraj rytmus naplno, klidně s basem a zvuky navíc. Pauzy mezi údery nevadí, počítám aktivitu.', 'Play a groove and go all out, bass and extra sounds welcome. Gaps between hits are fine, I count activity.'), say: 'b ts pf ts · b b pf ts · b ts pf ts · b b pf (bass)' },
 };
 
 const off = (p) => { p.effects.autotune.on = false; p.effects.harmonizer.on = false; p.effects.pitch.on = false; p.effects.voiceFx.type = 0; };

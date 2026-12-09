@@ -142,6 +142,7 @@ public:
     using Done = std::function<void (const juce::var&)>;
 
     explicit Bridge (Options);
+    bool hasUnsavedChanges() const noexcept { return dirty; }  // scene edits not saved yet
     ~Bridge() override;
 
     // Handles one call. `done` is invoked exactly once (maybe later, on the message thread).

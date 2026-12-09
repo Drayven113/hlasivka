@@ -80,7 +80,7 @@ public:
     MenuLook menuLook;
     void anotherInstanceStarted (const juce::String&) override { if (window != nullptr) window->showAndFocus(); }
     void shutdown() override                       { window.reset(); }
-    void systemRequestedQuit() override            { quit(); }
+    void systemRequestedQuit() override            { if (window == nullptr || ! window->askBeforeQuit()) quit(); }
 
 private:
     class Tray final : public juce::SystemTrayIconComponent
@@ -140,6 +140,15 @@ private:
             juce::Timer::callAfterDelay (400, [safe = juce::Component::SafePointer<MainWindow> (this)] { if (safe != nullptr) safe->splash.reset(); });
         }
 
+        // Unsaved scene edits: bring the window up and let the UI ask (save / discard / stay) instead of quitting at once.
+        bool askBeforeQuit()
+        {
+            if (content == nullptr || ! content->getBridge().hasUnsavedChanges()) return false;
+            showAndFocus();
+            content->getBridge().emit ("confirmQuit", juce::var());
+            return true;
+        }
+
         void showAndFocus() { setVisible (true); setMinimised (false); toFront (true); }
 
         void closeButtonPressed() override
@@ -160,6 +169,7 @@ private:
             if (cmd == "window.minimize") setMinimised (true);
             else if (cmd == "window.toggleMaximize") setFullScreen (! isFullScreen());
             else if (cmd == "window.close") closeButtonPressed();
+            else if (cmd == "window.quitNow") juce::JUCEApplication::quit();  // the UI already asked about unsaved changes
             else if (cmd == "window.drag") startNativeDrag();
             else if (cmd == "window.ready") { if (splash != nullptr) splash->markReady(); }
             else if (cmd == "window.mini")

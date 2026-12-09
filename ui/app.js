@@ -47,17 +47,35 @@ export const live = { meters: null, pitch: null, subs: { meters: new Set(), pitc
 for (const ev of ['meters', 'pitch', 'calib.level']) hlas.on(ev, (p) => { live[ev] = p; live.subs[ev].forEach((f) => f(p)); });
 hlas.on('state', (s) => store.setState(s));
 hlas.on('toast', (x) => toast(x.kind || 'info', x.textCs));
+hlas.on('confirmQuit', async () => { if ((await askUnsaved()) !== 'stay') hlas.call('window.quitNow', {}); });
 
 // Scene switching used by the top bar, the widget and the studio row.
+// Unsaved scene edits: resolves 'save' | 'discard' | 'stay' (closing the box counts as 'stay').
+function askUnsaved() {
+  return new Promise((done) => {
+    const name = store.state.profile.name;
+    modal(t('Neuložené změny', 'Unsaved changes'), h('p', {}, t('Scéna „', 'Scene "') + name + t('“ má neuložené změny. Chceš je uložit?', '" has unsaved changes. Do you want to save them?')), [
+      [t('Zůstat', 'Stay'), 'ghost', () => done('stay')],
+      [t('Zahodit', 'Discard'), '', () => done('discard')],
+      [t('Uložit', 'Save'), 'primary', async () => {
+        const r = await call('profiles.save');
+        if (r.ok) { store.state.dirty = false; store.setState(store.state); toast('info', t('Scéna uložena.', 'Scene saved.')); }
+        done(r.ok ? 'save' : 'stay');
+      }]], () => done('stay'));
+  });
+}
+const EDITING = new Set(['studio', 'hlasy', 'efekty']);  // the views that change the active scene
+let curView = '';
 export async function loadScene(id) {
+  if (store.state.dirty && id !== store.state.currentId && (await askUnsaved()) === 'stay') return;
   const r = await call('profiles.load', { id });
   if (r.ok) { await store.refresh(); toast('info', t('Scéna „', 'Scene "') + r.profile.name + t('“ je aktivní.', '" is active.')); }
 }
 export async function hearEffects() {
   const m = store.state.settings.monitor;
-  if (!m || m.source === 'broadcast') return;
-  const r = await hlas.call('setMonitor', { source: 'broadcast' });
-  if (r.ok) { store.state.settings.monitor = r.monitor; toast('info', t('Odposlech přepnut na „Jak tě slyší ostatní“, aby byly efekty slyšet.', 'Monitor switched to "How others hear you" so you can hear the effects.')); }
+  if (!m || m.source !== 'direct') return;  // Auto and Full sound already play effects
+  const r = await hlas.call('setMonitor', { source: 'auto' });
+  if (r.ok) { store.state.settings.monitor = r.monitor; toast('info', t('Odposlech přepnut na Auto, aby byly efekty slyšet.', 'Monitor switched to Auto so you can hear the effects.')); }
 }
 export async function toggleMute() {
   const r = await call('setMute', { on: !store.state.settings.mute });
@@ -79,6 +97,7 @@ const VIEWS = [
 const navBtns = {};
 const views = {};
 function go(id) {
+  curView = id;
   if (document.body.classList.contains('mini')) setMini(false);
   for (const [vid] of VIEWS) {
     views[vid].hidden = vid !== id;
@@ -89,7 +108,11 @@ function go(id) {
   try { localStorage.setItem('hlas.view', id); } catch {}
   if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
 }
-export const navigate = go;
+// Leaving the editor with unsaved changes asks first.
+export async function navigate(id) {
+  if (store.state?.dirty && EDITING.has(curView) && !EDITING.has(id) && (await askUnsaved()) === 'stay') return;
+  go(id);
+}
 
 // Window chrome: the native frame is off, so dragging, min/max/close and the mini widget go through window.* calls.
 const win = (cmd, a) => hlas.call('window.' + cmd, a || {});
@@ -269,7 +292,7 @@ async function boot() {
   const banners = h('div', { class: 'banners' });
   const main = h('div', { class: 'main' }, h('div', {}, banners, topBar()));
   for (const [id, label, icoName] of VIEWS) {
-    navBtns[id] = h('button', { class: 'nav', onclick: () => go(id), 'aria-label': label, html: ico(icoName, 21) });
+    navBtns[id] = h('button', { class: 'nav', onclick: () => navigate(id), 'aria-label': label, html: ico(icoName, 21) });
     navBtns[id].append(h('span', {}, label));
     side.append(navBtns[id]);
     views[id] = h('section', { class: 'view', id: 'v-' + id, 'aria-label': label, hidden: true });

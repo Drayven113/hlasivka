@@ -246,19 +246,27 @@ StepReport Calibrator::finishStep(CalibStep step) {
       break;
     }
     case CalibStep::Silence: {
-      const float fl = pct(f.rmsDb, 10), spread = pct(f.rmsDb, 95) - fl;
+      // Room noise wobbles and short bangs happen, so judge the sustained level (75th percentile), not the peaks.
+      const float fl = pct(f.rmsDb, 10), spread = pct(f.rmsDb, 75) - fl;
       r.metrics = {{"noiseFloorDb", fl}, {"spreadDb", spread}};
-      if (spread > 12.0f) return fail(L("V tichu jsem zaslechl hlas nebo ránu. Zkus to znovu a chvíli úplně mlč.", "I heard a voice or a bang in the silence. Try again and stay fully quiet."));
+      if (spread > 15.0f) return fail(L("V tichu jsem pořád slyšel hlas nebo hluk. Zkus to znovu a chvíli mlč, běžný šum místnosti nevadí.", "I kept hearing a voice or noise in the silence. Try again and stay quiet for a moment, normal room noise is fine."));
       r.messageCs = L("Šum v místnosti ", "Room noise ") + formatCs(fl, 0) + " dB.";
       break;
     }
     case CalibStep::Reading: {
-      const float active = static_cast<float>(std::count_if(f.rmsDb.begin(), f.rmsDb.end(),
-                                                            [&](float v) { return v > floorDb + kActiveAboveFloorDb; })) * 0.02f;
+      // Count activity, not just continuous speech: frames within 140 ms of a loud frame count too,
+      // so gaps between beatbox hits or between words don't eat the total.
+      const float thr = floorDb + kActiveAboveFloorDb;
+      const int n = static_cast<int>(f.rmsDb.size()), pad = 7;
+      std::vector<char> on(static_cast<size_t>(n), 0);
+      for (int i = 0; i < n; ++i)
+        if (f.rmsDb[static_cast<size_t>(i)] > thr)
+          for (int j = std::max(0, i - pad); j <= std::min(n - 1, i + pad); ++j) on[static_cast<size_t>(j)] = 1;
+      const float active = static_cast<float>(std::count(on.begin(), on.end(), 1)) * 0.02f;
       r.metrics = {{"activeSpeechS", active}};
-      if (active < 8.0f)
-        return fail(L("Zachytil jsem jen ", "I only caught ") + formatCs(active, 1) + L(" s řeči, potřebuju aspoň 8 s. Přečti prosím celý text nahlas.", " s of speech, I need at least 8 s. Please read the whole text aloud."));
-      r.messageCs = L("Text mám, ", "Got it, ") + formatCs(active, 0) + L(" s řeči.", " s of speech.");
+      if (active < 5.0f)
+        return fail(L("Zachytil jsem jen ", "I only caught ") + formatCs(active, 1) + L(" s aktivity, potřebuju aspoň 5 s. Zkus to ještě jednou a jdi do toho naplno.", " s of activity, I need at least 5 s. Try once more and go all out."));
+      r.messageCs = L("Mám to, ", "Got it, ") + formatCs(active, 0) + L(" s aktivity.", " s of activity.");
       break;
     }
     case CalibStep::Sibilance: {

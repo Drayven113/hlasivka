@@ -108,8 +108,8 @@ export function toast(kind, text) {
   setTimeout(() => t.remove(), kind === 'error' ? 7000 : 4000);
 }
 
-export function modal(title, body, actions) {
-  const close = () => wrap.remove();
+export function modal(title, body, actions, onClose) {
+  const close = () => { wrap.remove(); onClose?.(); };
   const wrap = h('div', { class: 'modal', onclick: (e) => e.target === wrap && close() },
     h('div', { class: 'card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h2', {}, title), body,
       h('div', { class: 'row', style: 'justify-content:flex-end' }, ...actions.map(([text, cls, fn]) => h('button', { class: 'btn ' + cls, onclick: async () => { if ((await fn?.()) !== false) close(); } }, text)))));

@@ -158,7 +158,7 @@ function makeMock() {
     'system.installCable': async () => { await new Promise((r) => setTimeout(r, 1200)); cable = true; return ok({ messageCs: 'Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený.', state: state() }); },
     'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.4.7', url: '', notes: '' }),
     'update.install': () => ok(),
-    'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(), 'window.ready': () => ok(),
+    'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(), 'window.ready': () => ok(), 'window.quitNow': () => ok(),
   };
   return {
     call: async (method, args = {}) => (H[method] ? H[method](args) : { ok: false, error: 'unknown_method' }),

@@ -144,11 +144,11 @@ TEST(calib_retry_messages) {
   add(c, CalibStep::Silence, dsptest::gaussNoise(0.001, int(5 * kSr), 11));
   CHECK(c.finishStep(CalibStep::Silence).ok);
 
-  auto shortRead = speech(5, -12, -60);
+  auto shortRead = speech(2.5, -12, -60);
   shortRead.resize(size_t(20 * kSr), 0.0f);
-  add(c, CalibStep::Reading, shortRead);  // 20 s take, only ~4 s of speech
+  add(c, CalibStep::Reading, shortRead);  // 20 s take, only ~2.5 s of speech
   r = c.finishStep(CalibStep::Reading);
-  CHECK(!r.ok && contains(r.messageCs, "8 s"));
+  CHECK(!r.ok && contains(r.messageCs, "5 s"));
   add(c, CalibStep::Reading, speech(15, -12, -60, 5));
   r = c.finishStep(CalibStep::Reading);
   CHECK(r.ok);
