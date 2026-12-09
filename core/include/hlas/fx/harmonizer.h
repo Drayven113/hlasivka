@@ -23,6 +23,7 @@ class Harmonizer {
   float gain_[2] = {0.0f, 0.0f};
   std::vector<float> tmp_;
   int maxBlock_ = 0;
+  double sr_ = 48000.0, phase_[2] = {0.0, 2.1};  // slow detune wobble per voice so the choir isn't a static copy
 };
 
 }  // namespace hlas

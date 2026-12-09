@@ -9,10 +9,10 @@ const ed = (fn) => { store.edit((p) => fn(p.effects)); hearEffects(); };
 
 // Ready-made "models": one click sets the detailed sliders below.
 const AT_MODELS = [
-  ['natural', t('Přirozený', 'Natural'), (a) => { a.on = true; a.retuneMs = 60; a.amount = 0.8; a.humanize = 0.5; }],
-  ['pop', 'Pop', (a) => { a.on = true; a.retuneMs = 25; a.amount = 1; a.humanize = 0.25; }],
+  ['natural', t('Přirozený', 'Natural'), (a) => { a.on = true; a.retuneMs = 35; a.amount = 0.95; a.humanize = 0.3; }],
+  ['pop', 'Pop', (a) => { a.on = true; a.retuneMs = 12; a.amount = 1; a.humanize = 0.1; }],
   ['hard', t('Tvrdý (T-Pain)', 'Hard (T-Pain)'), (a) => { a.on = true; a.retuneMs = 0; a.amount = 1; a.humanize = 0; }],
-  ['subtle', t('Jemná korekce', 'Subtle fix'), (a) => { a.on = true; a.retuneMs = 120; a.amount = 0.6; a.humanize = 0.7; }],
+  ['subtle', t('Jemná korekce', 'Subtle fix'), (a) => { a.on = true; a.retuneMs = 80; a.amount = 0.8; a.humanize = 0.5; }],
 ];
 const HARM_MODELS = [
   ['third', t('Tercie', 'Third'), (h) => { h.on = true; h.voices[0] = { on: true, interval: 2, gainDb: -6 }; h.voices[1].on = false; }],
@@ -54,11 +54,17 @@ export default {
     const at = E().autotune;
     const key = select(NOTE.map((n, i) => [String(i), n]), String(at.key), (v) => ed((e) => { e.autotune.key = +v; }), t('Tónina', 'Key'));
     const scale = select([['1', t('Dur', 'Major')], ['2', t('Moll', 'Minor')], ['0', t('Chromaticky', 'Chromatic')]], String(at.scale), (v) => ed((e) => { e.autotune.scale = +v; }), t('Stupnice', 'Scale'));
-    store.on(() => { key.value = String(E().autotune.key); scale.value = String(E().autotune.scale); });
+    const notes = h('p', { class: 'note', 'aria-live': 'polite' });
+    const paintNotes = () => {
+      const a = E().autotune, iv = a.scale === 1 ? [0, 2, 4, 5, 7, 9, 11] : a.scale === 2 ? [0, 2, 3, 5, 7, 8, 10] : null;
+      notes.textContent = iv ? t('Povolené tóny: ', 'Allowed notes: ') + iv.map((i) => NOTE[(a.key + i) % 12]).join(' ') + t('. Zpívej v této tónině, jinak tě to „natáhne“ jinam.', '. Sing in this key, otherwise it pulls you to the wrong note.')
+        : t('Chromaticky: povolené jsou všechny půltóny, tón se dotáhne jen k nejbližšímu.', 'Chromatic: every semitone is allowed, a note is only pulled to the nearest one.');
+    };
+    store.on(() => { key.value = String(E().autotune.key); scale.value = String(E().autotune.scale); paintNotes(); });
     const autotune = card(['Autotune', 'music-2', 'var(--teal)'], t('Dotáhne tón k nejbližší notě ve stupnici. Rychlost 0 ms = robotický efekt.', 'Pulls each note to the nearest one in the scale. Speed 0 ms = the robotic effect.'), (e, v) => (e ? (e.autotune.on = v) : E().autotune.on),
       h('div', { class: 'row' }, big, h('div', { style: 'flex:1;display:grid;gap:6px' }, h('div', { class: 'cents', 'aria-hidden': 'true' }, needle), cents)),
       model(AT_MODELS, (e) => e.autotune, t('Model', 'Model')),
-      h('div', { class: 'row' }, h('label', { class: 'field' }, t('Tónina', 'Key'), key), h('label', { class: 'field' }, t('Stupnice', 'Scale'), scale)),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, t('Tónina', 'Key'), key), h('label', { class: 'field' }, t('Stupnice', 'Scale'), scale)), notes,
       fx(t('Rychlost dotažení', 'Retune speed'), () => E().autotune.retuneMs, (e, v) => (e.autotune.retuneMs = v), 0, 400, 1, fmt.ms, 40),
       fx(t('Síla', 'Amount'), () => E().autotune.amount, (e, v) => (e.autotune.amount = v), 0, 1, 0.01, fmt.pct, 1),
       fx(t('Lidskost', 'Humanize'), () => E().autotune.humanize, (e, v) => (e.autotune.humanize = v), 0, 1, 0.01, fmt.pct, 0.2));

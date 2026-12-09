@@ -28,6 +28,8 @@ class Autotune {
   bool voiced_ = false, hasTarget_ = false;
   float detMidi_ = 0.0f, corr_ = 0.0f;
   int target_ = 0, unvoicedSamples_ = 0;
+  float hist_[5] = {};  // last detections: the median kills single-frame octave/glitch jumps
+  int histN_ = 0;
 };
 
 }  // namespace hlas

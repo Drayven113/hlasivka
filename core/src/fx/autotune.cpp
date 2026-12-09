@@ -17,7 +17,7 @@ void Autotune::prepare(double sampleRate) {
 
 void Autotune::reset() {
   det_.reset();
-  voiced_ = false; detMidi_ = 0.0f; corr_ = 0.0f; target_ = 0; hasTarget_ = false; unvoicedSamples_ = 0;
+  voiced_ = false; detMidi_ = 0.0f; corr_ = 0.0f; target_ = 0; hasTarget_ = false; unvoicedSamples_ = 0; histN_ = 0;
 }
 
 void Autotune::analyze(const float* in, int n) {
@@ -27,7 +27,12 @@ void Autotune::analyze(const float* in, int n) {
   float desired = 0.0f, coef;
   if (r.valid) {
     unvoicedSamples_ = 0;
-    const double m = hzToMidi(r.hz);
+    if (histN_ == 5) { for (int i = 0; i < 4; ++i) hist_[i] = hist_[i + 1]; histN_ = 4; }
+    hist_[histN_++] = static_cast<float>(hzToMidi(r.hz));
+    float srt[5];
+    std::copy(hist_, hist_ + histN_, srt);
+    std::sort(srt, srt + histN_);
+    const double m = srt[histN_ / 2];
     detMidi_ = static_cast<float>(m);
     const int nearest = nearestScaleNote(m, p_.key, p_.scale);
     // hysteresis: only leave the current note once the pitch has crossed the midpoint by 35 cents
@@ -40,7 +45,7 @@ void Autotune::analyze(const float* in, int n) {
     desired = err * p_.amount;
     coef = p_.retuneMs <= 0.0f ? 0.0f : std::exp(-static_cast<float>(n / (sr_ * 0.001 * p_.retuneMs)));
   } else {
-    detMidi_ = 0.0f;
+    detMidi_ = 0.0f; histN_ = 0;
     unvoicedSamples_ = std::min(unvoicedSamples_ + n, 1 << 30);
     if (unvoicedSamples_ > static_cast<int>(0.1 * sr_)) hasTarget_ = false;  // new phrase: snap to the nearest note
     coef = std::exp(-static_cast<float>(n / (sr_ * 0.03)));

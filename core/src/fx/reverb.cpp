@@ -8,6 +8,11 @@ namespace {
 constexpr int kBase48[8] = {1087, 1283, 1427, 1597, 1759, 1933, 2083, 2269};  // ~22..47 ms at 48 kHz, mutually near-coprime
 constexpr float kTap[8] = {1, -1, 1, 1, -1, 1, -1, -1};  // one signed tap over ALL lines (no cancellation)
 float typeScale(ReverbType t) { return t == ReverbType::Hall ? 1.6f : t == ReverbType::Plate ? 0.6f : 0.9f; }
+// Beyond the delay-line lengths the types differ in decay and colour: plate = short and bright, room = short and
+// warm, hall = long and dark with a little extra pre-delay.
+float typeDecay(ReverbType t) { return t == ReverbType::Hall ? 1.5f : t == ReverbType::Plate ? 0.8f : 0.55f; }
+float typeDamp(ReverbType t) { return t == ReverbType::Hall ? 1.5f : t == ReverbType::Plate ? 0.25f : 1.0f; }
+float typePre(ReverbType t) { return t == ReverbType::Hall ? 18.0f : 0.0f; }
 constexpr float kMaxScale = 1.6f;
 }  // namespace
 
@@ -48,9 +53,9 @@ void Reverb::setParams(const EffectsParams::Reverb& p) {
   p_ = p;
   if (typeChanged) { layout(); for (auto& l : line_) std::fill(l.begin(), l.end(), 0.0f); std::fill(pos_, pos_ + kLines, 0); }
   // RT60 = sizeS: a line of d samples loses 60 dB over sizeS seconds -> gain 10^(-3 d / (sr * RT60))
-  for (int i = 0; i < kLines; ++i) g_[i] = std::pow(10.0f, static_cast<float>(-3.0 * len_[i] / (sr_ * std::max(0.05f, p_.sizeS))));
-  damp_ = 0.05f + 0.6f * p_.damping;
-  preLen_ = std::clamp(static_cast<int>(p_.preDelayMs * 0.001 * sr_), 0, static_cast<int>(pre_.size()) - 1);
+  for (int i = 0; i < kLines; ++i) g_[i] = std::pow(10.0f, static_cast<float>(-3.0 * len_[i] / (sr_ * std::max(0.05f, p_.sizeS * typeDecay(p_.type)))));
+  damp_ = std::min(0.92f, (0.05f + 0.6f * p_.damping) * typeDamp(p_.type));
+  preLen_ = std::clamp(static_cast<int>((p_.preDelayMs + typePre(p_.type)) * 0.001 * sr_), 0, static_cast<int>(pre_.size()) - 1);
 }
 
 void Reverb::process(float* d, int n) {
