@@ -46,7 +46,8 @@ int CableSetup::renameEndpoints()
     struct Map { const wchar_t* from; EDataFlow flow; const wchar_t* to; };
     // DeviceDesc is the editable first half of "Name (VB-Audio ...)" shown in Windows Sound settings.
     const Map maps[] = {
-        { L"CABLE Output", eCapture, L"Hlasivka Mic" },   { L"CABLE Input", eRender, L"Hlasivka Mic Feed" },
+        { L"CABLE Output", eCapture, L"Hlasivka Mic" },   { L"CABLE Input", eRender, L"Hlasivka Mic Feed - do not use" },
+        { L"Hlasivka Mic Feed", eRender, L"Hlasivka Mic Feed - do not use" },  // 0.3.x name
         { L"CABLE-A Input", eRender, L"Hlasivka Media" }, { L"CABLE-A Output", eCapture, L"Hlasivka Media Return" },
         { L"CABLE-B Input", eRender, L"Hlasivka Chat" },  { L"CABLE-B Output", eCapture, L"Hlasivka Chat Return" },
     };

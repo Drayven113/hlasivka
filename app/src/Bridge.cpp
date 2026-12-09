@@ -156,6 +156,9 @@ AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
     if (v.hasProperty ("chatDevice")) m.chatDevice = v["chatDevice"].toString();
     num ("mediaDb", m.mediaDb); num ("chatDb", m.chatDb); num ("micDb", m.micDb); num ("masterDb", m.masterDb); num ("chatMix", m.chatMix);
     flag ("mediaMute", m.mediaMute); flag ("chatMute", m.chatMute); flag ("masterMute", m.masterMute);
+    flag ("shareMedia", m.shareMedia); num ("shareDb", m.shareDb);
+    if (v.hasProperty ("mediaEq")) m.mediaEq = static_cast<int> (v["mediaEq"]);
+    if (v.hasProperty ("chatEq")) m.chatEq = static_cast<int> (v["chatEq"]);
     return m;
 }
 juce::var mixerVar (const AudioEngine::Mixer& m)
@@ -165,6 +168,8 @@ juce::var mixerVar (const AudioEngine::Mixer& m)
     o->setProperty ("mediaDb", m.mediaDb); o->setProperty ("chatDb", m.chatDb); o->setProperty ("micDb", m.micDb);
     o->setProperty ("masterDb", m.masterDb); o->setProperty ("chatMix", m.chatMix);
     o->setProperty ("mediaMute", m.mediaMute); o->setProperty ("chatMute", m.chatMute); o->setProperty ("masterMute", m.masterMute);
+    o->setProperty ("shareMedia", m.shareMedia); o->setProperty ("shareDb", m.shareDb);
+    o->setProperty ("mediaEq", m.mediaEq); o->setProperty ("chatEq", m.chatEq);
     return juce::var (o);
 }
 } // namespace
@@ -174,7 +179,7 @@ void Bridge::startEngine()
     eng.setMixer (mixerFrom (settings.mixer));
     AudioEngine::Config c;
     c.inputDevice = settings.inputDevice; c.monitorDevice = settings.monitorDevice; c.broadcastDevice = settings.broadcastDevice;
-    c.inputChannel = settings.inputChannel; c.lowLatency = settings.lowLatency; c.bufferSamples = settings.bufferSamples;
+    c.inputChannel = settings.inputChannel; c.lowLatency = false;  /* exclusive mode was removed: it blocked hearing yourself */ c.bufferSamples = settings.bufferSamples;
     eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, settings.monitorSource == "broadcast");
     eng.setPtt (settings.pttEnabled, pttDown);
     eng.setMute (mute);
@@ -295,6 +300,8 @@ var Bridge::stateVar()
     auto d = newObj();
     put (d, "types", strArray (eng.deviceTypes())); put (d, "currentType", eng.currentType());
     put (d, "inputs", strArray (eng.inputNames())); put (d, "outputs", strArray (eng.outputNames()));
+    { auto sp = eng.outputNames(); for (int i = sp.size(); --i >= 0;) if (AudioEngine::isVirtualDevice (sp[i]) && ! sp[i].containsIgnoreCase ("Hlasivka Media") && ! sp[i].containsIgnoreCase ("Hlasivka Chat")) sp.remove (i);
+      put (d, "speakers", strArray (sp)); }
     put (s, "devices", d);
     auto sel = newObj();
     put (sel, "input", settings.inputDevice); put (sel, "inputChannel", settings.inputChannel);

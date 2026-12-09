@@ -188,7 +188,9 @@ select:hover,.input:hover{border-color:var(--line2)}
 .strip{background:var(--surf);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.8);box-shadow:var(--sh);border-radius:var(--r);padding:18px;display:grid;grid-template-rows:auto auto 1fr auto;gap:12px;min-height:440px}
 .strip .t{display:flex;align-items:center;gap:10px}
 .strip .t h2{flex:1}
-.strip .dev{font-size:13px;color:var(--mute);min-height:44px}
+.strip .dev{font-size:13px;color:var(--mute);min-height:44px;min-width:0}
+.strip .dev .dd{display:flex;width:100%}
+.strip .dev .dd>button span{flex:1;min-width:0;text-align:left}
 .strip .dev select{width:100%;font-size:13px}
 .vf{display:grid;grid-template-columns:1fr auto 1fr;align-items:stretch;justify-items:center;gap:10px}
 .vf .val{align-self:end;font:700 26px var(--head);font-variant-numeric:tabular-nums;letter-spacing:-.02em;justify-self:start}
@@ -398,7 +400,7 @@ p.note{color:#40507f;background:rgba(204,219,253,.38);border-radius:12px;padding
 .dd>button span{overflow:hidden;text-overflow:ellipsis}
 .dd>button:hover{background:var(--peri)}
 .dd>button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.ddlist{position:fixed;z-index:60;min-width:200px;max-height:320px;overflow:auto;padding:6px;border-radius:16px;background:rgba(255,255,255,.97);border:1px solid var(--peri2);box-shadow:var(--sh2);animation:ddIn .16s var(--ease)}
+.ddlist{position:fixed;z-index:60;min-width:200px;max-width:min(420px,92vw);max-height:320px;overflow:auto;padding:6px;border-radius:16px;background:rgba(255,255,255,.97);border:1px solid var(--peri2);box-shadow:var(--sh2);animation:ddIn .16s var(--ease)}
 @keyframes ddIn{from{opacity:0;transform:translateY(-4px) scale(.98)}}
 .ddlist button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:9px 12px;border-radius:11px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
 .ddlist button:hover,.ddlist button:focus-visible{background:var(--lav)}

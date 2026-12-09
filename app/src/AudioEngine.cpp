@@ -192,6 +192,8 @@ void AudioEngine::updateMixGains()
     const float cm = juce::jlimit (-1.0f, 1.0f, mix.chatMix);
     mediaG = g (mix.mediaDb, mix.mediaMute) * (cm > 0.0f ? 1.0f - cm : 1.0f);
     chatG = g (mix.chatDb, mix.chatMute) * (cm < 0.0f ? 1.0f + cm : 1.0f);
+    shareG = mix.shareMedia ? juce::Decibels::decibelsToGain (juce::jlimit (-40.0f, 0.0f, mix.shareDb)) : 0.0f;
+    mediaEqWant = juce::jlimit (0, 3, mix.mediaEq); chatEqWant = juce::jlimit (0, 1, mix.chatEq);
     micG = juce::Decibels::decibelsToGain (mix.micDb, -60.0f);
     masterG = g (mix.masterDb, mix.masterMute);
 }
@@ -370,7 +372,7 @@ void AudioEngine::prepareProcessing (double sampleRate, int block)
     board.prepare (sr, maxBlock);
     rec.prepare (sr);
     pitch.prepare (sr);
-    for (auto* v : { &silence, &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
+    for (auto* v : { &shareBuf, &shareTmp, &silence, &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
     tState = testIdle; tLen = 0; tPos = 0;
     tRaw.assign (static_cast<size_t> (15.0 * sr), 0.0f);
     tProc.assign (tRaw.size(), 0.0f);
@@ -422,6 +424,21 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
         std::fill (rawBuf.begin(), rawBuf.begin() + n, 0.0f);
         src = rawBuf.data();
     }
+    // Media / Chat are pulled first: Media may also be shared into the virtual mic inside processChunk.
+    const bool mOn = ! sameDevice && mediaActive.load (std::memory_order_relaxed), cOn = ! sameDevice && chatActive.load (std::memory_order_relaxed);
+    if (mOn) media.pull (medL.data(), medR.data(), n);
+    if (cOn) chat.pull (chL.data(), chR.data(), n);
+    applyChannelEq();
+    if (mOn || cOn)
+        for (int c = 0; c < 2; ++c)
+        {
+            float* buf[2] = { c == 0 ? medL.data() : medR.data(), c == 0 ? chL.data() : chR.data() };
+            if (mediaEqHave > 0 && mOn) for (auto& b : meq[c]) b.process (buf[0], n);
+            if (chatEqHave > 0 && cOn) for (auto& b : ceq[c]) b.process (buf[1], n);
+        }
+    const float sg = mOn ? shareG.load (std::memory_order_relaxed) : 0.0f;
+    for (int i = 0; i < n; ++i) shareBuf[static_cast<size_t> (i)] = sg * 0.5f * (medL[static_cast<size_t> (i)] + medR[static_cast<size_t> (i)]);
+    shareIdx = sg > 0.0f ? 0 : -1;
     processMono (src, bcBuf.data(), monBuf.data(), n);
 
     const float* mainOut = (sameDevice && ! monitorOn.load (std::memory_order_relaxed)) ? bcBuf.data() : monBuf.data();
@@ -434,9 +451,6 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
     }
 
     // Headphone mix: own voice (monitor) + Media + Chat, through the master fader. Stereo.
-    const bool mOn = mediaActive.load (std::memory_order_relaxed), cOn = chatActive.load (std::memory_order_relaxed);
-    if (mOn) media.pull (medL.data(), medR.data(), n);
-    if (cOn) chat.pull (chL.data(), chR.data(), n);
     const float mg = mOn ? mediaG.load (std::memory_order_relaxed) : 0.0f, cg = cOn ? chatG.load (std::memory_order_relaxed) : 0.0f;
     const float ag = masterG.load (std::memory_order_relaxed);
     const float inv = 1.0f / static_cast<float> (n), dm_ = (mg - mediaCur) * inv, dc = (cg - chatCur) * inv, da = (ag - masterCur) * inv;
@@ -471,6 +485,32 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
     const float decay = std::exp (-static_cast<float> (n) / (0.3f * static_cast<float> (sr)));
     mediaPeak.store (juce::jmax (pm, mediaPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
     chatPeak.store (juce::jmax (pc, chatPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
+}
+
+// Listening presets for Media / Chat. Coefficients are set on the audio thread when the choice changes (no locks).
+void AudioEngine::applyChannelEq() noexcept
+{
+    const int mw = mediaEqWant.load (std::memory_order_relaxed), cw = chatEqWant.load (std::memory_order_relaxed);
+    if (mw != mediaEqHave)
+    {
+        mediaEqHave = mw;
+        for (auto& side : meq)
+        {
+            for (auto& b : side) { b.prepare (sr, maxBlock); b.reset(); b.setPassthrough(); }
+            if (mw == 1) { side[0].setLowShelf (100, -2, 0.7); side[1].setPeaking (2500, 4, 1.0); side[2].setHighShelf (8000, 2, 0.7); }  // footsteps & cues
+            if (mw == 2) { side[0].setPeaking (250, -2, 1.0); side[1].setPeaking (2800, 4, 0.8); side[2].setHighShelf (10000, 1, 0.7); }  // dialogue
+            if (mw == 3) { side[0].setLowShelf (90, 4, 0.7); side[1].setPeaking (400, -1.5, 1.0); side[2].setHighShelf (10000, 2.5, 0.7); }  // music
+        }
+    }
+    if (cw != chatEqHave)
+    {
+        chatEqHave = cw;
+        for (auto& side : ceq)
+        {
+            for (auto& b : side) { b.prepare (sr, maxBlock); b.reset(); b.setPassthrough(); }
+            if (cw == 1) { side[0].setHighpass (120, 0.7); side[1].setPeaking (300, -2, 1.0); side[2].setPeaking (3000, 5, 0.9); }  // voices up front
+        }
+    }
 }
 
 void AudioEngine::processMono (const float* in, float* bc, float* mon, int n) noexcept
@@ -534,7 +574,18 @@ void AudioEngine::processChunk (const float* in, float* bc, float* mon, int n) n
         tPos.store (p0 + m, std::memory_order_relaxed);
         if (p0 + m >= tTarget.load()) { tLen.store (p0 + m); tState.store (testIdle, std::memory_order_release); }
     }
-    if (secondaryActive.load (std::memory_order_relaxed)) sec.push (bc, n);
+    if (secondaryActive.load (std::memory_order_relaxed))
+    {
+        if (shareIdx >= 0)  // Media shared into the mic: only the virtual mic gets it, not your monitor / recordings
+        {
+            for (int i = 0; i < n; ++i)
+                shareTmp[static_cast<size_t> (i)] = juce::jlimit (-1.0f, 1.0f, bc[i] + shareBuf[static_cast<size_t> (shareIdx + i)]);
+            sec.push (shareTmp.data(), n);
+        }
+        else
+            sec.push (bc, n);
+    }
+    if (shareIdx >= 0) shareIdx += n;
 
     // monitor mix + volume
     const float mg = monEnabled ? monitorGain.load (std::memory_order_relaxed) : 0.0f;

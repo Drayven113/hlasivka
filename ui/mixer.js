@@ -1,5 +1,5 @@
 import { store, call, live, installCable } from './app.js';
-import { h, fmt, fader, select } from './widgets.js';
+import { h, fmt, fader, select, toggle } from './widgets.js';
 import { t } from './i18n.js';
 import { ico } from './icons.js';
 
@@ -41,7 +41,6 @@ export default {
       b.paint = () => { const m = get(); b.setAttribute('aria-pressed', String(m)); b.innerHTML = ico(m ? 'volume-x' : 'volume-2', 18); };
       return b;
     };
-    const inputOpts = () => [['', t('Vypnuto', 'Off')], ...store.state.devices.inputs.map((n) => [n, n])];
 
     const strips = {};
     function strip(key, title, colour, deviceEl, f, mute, status) {
@@ -55,8 +54,11 @@ export default {
 
     const masterDev = select([['', t('Výchozí výstup Windows', 'Windows default output')], ...store.state.devices.outputs.map((n) => [n, n])], store.state.selected.monitorOutput,
       async (v) => { const r = await call('setDevices', { monitorOutput: v }); if (r.ok) store.setState(r.state); }, t('Sluchátka', 'Headphones'));
-    const mediaDev = select(inputOpts(), M().mediaDevice || '', (v) => send({ mediaDevice: v }), t('Zdroj médií', 'Media source'));
-    const chatDev = select(inputOpts(), M().chatDevice || '', (v) => send({ chatDevice: v }), t('Zdroj chatu', 'Chat source'));
+    // Media and Chat sources are picked automatically (the A/B cable returns); the user only chooses how they sound.
+    const mediaDev = select([[0, t('Poslech: beze změny', 'Listening: as is')], [1, t('Hry: kroky a zvuky', 'Games: footsteps & cues')], [2, t('Filmy: čistší dialogy', 'Movies: clearer dialogue')], [3, t('Hudba: plnější basy', 'Music: fuller bass')]].map(([v, x]) => [String(v), x]),
+      String(M().mediaEq || 0), (v) => send({ mediaEq: +v }), t('Poslech médií', 'Media listening'));
+    const chatDev = select([['0', t('Hlasy: beze změny', 'Voices: as is')], ['1', t('Hlasy: větší srozumitelnost', 'Voices: extra clarity')]],
+      String(M().chatEq || 0), (v) => send({ chatEq: +v }), t('Poslech chatu', 'Chat listening'));
     const micInfo = h('div', {}, '');
 
     const grid = h('div', { class: 'mixer' },
@@ -66,11 +68,11 @@ export default {
       strip('media', t('Média', 'Media'), 'var(--media)', mediaDev,
         vfader({ label: t('Hlasitost médií', 'Media volume'), min: -60, max: 6, value: M().mediaDb ?? 0, colour: 'var(--media)', onInput: (v) => send({ mediaDb: v }) }),
         muteBtn(t('Ztlumit média', 'Mute media'), () => !!M().mediaMute, () => send({ mediaMute: !M().mediaMute })),
-        () => (!M().mediaDevice ? t('Nepřipojeno', 'Not connected') : store.state.latency.mediaOpen ? t('Připojeno', 'Connected') : t('Zařízení neodpovídá', 'Device not responding'))),
+        () => (!M().mediaDevice ? t('Nenalezeno, nastav níže', 'Not found, set up below') : store.state.latency.mediaOpen ? t('Připojeno', 'Connected') : t('Zařízení neodpovídá', 'Device not responding'))),
       strip('chat', 'Chat', 'var(--chat)', chatDev,
         vfader({ label: t('Hlasitost chatu', 'Chat volume'), min: -60, max: 6, value: M().chatDb ?? 0, colour: 'var(--chat)', onInput: (v) => send({ chatDb: v }) }),
         muteBtn(t('Ztlumit chat', 'Mute chat'), () => !!M().chatMute, () => send({ chatMute: !M().chatMute })),
-        () => (!M().chatDevice ? t('Nepřipojeno', 'Not connected') : store.state.latency.chatOpen ? t('Připojeno', 'Connected') : t('Zařízení neodpovídá', 'Device not responding'))),
+        () => (!M().chatDevice ? t('Nenalezeno, nastav níže', 'Not found, set up below') : store.state.latency.chatOpen ? t('Připojeno', 'Connected') : t('Zařízení neodpovídá', 'Device not responding'))),
       strip('mic', 'Mic', 'var(--mic)', micInfo,
         vfader({ label: t('Tvoje hlasitost ve vysílání', 'Your level on air'), min: -60, max: 6, value: M().micDb ?? 0, colour: 'var(--mic)', onInput: (v) => send({ micDb: v }) }),
         muteBtn(t('Ztlumit mikrofon', 'Mute mic'), () => !!store.state.settings.mute, async () => { const r = await call('setMute', { on: !store.state.settings.mute }); if (r.ok) { store.state.settings.mute = r.mute; store.setState(store.state); } }),
@@ -83,14 +85,23 @@ export default {
       mix,
       h('span', { class: 'row', style: 'gap:8px;color:var(--chat);flex-wrap:nowrap', html: '<b style="color:var(--ink)">Chat</b>' + ico(ICONS.chat, 20) }));
 
+    const shareFader = fader({ label: t('Hlasitost médií v mikrofonu', 'Media level in the mic'), min: -40, max: 0, step: 1, value: M().shareDb ?? -12, def: -12, format: (v) => fmt.db(v), onInput: (v) => send({ shareDb: v }) });
+    const share = h('div', { class: 'card stack' },
+      h('label', { class: 'opt' }, toggle({ label: t('Média i do mikrofonu', 'Media into the mic'), checked: !!M().shareMedia, onChange: (v) => send({ shareMedia: v }) }),
+        h('span', {}, h('b', {}, t('Poslat Média i do virtuálního mikrofonu', 'Send Media to the virtual mic too')), h('br'),
+          h('span', { class: 'note' }, t('Ostatní (Discord, stream) uslyší tvoji hudbu nebo hru k hlasu. Vypnuto = slyšíš to jen ty. Do výstupu Windows proto vybírej Hlasivka Media, ne Mic Feed.', 'Others (Discord, stream) hear your music or game along with your voice. Off = only you hear it. Pick Hlasivka Media as the Windows output, never Mic Feed.')))),
+      shareFader);
     const warn = h('div', { class: 'warnbox', role: 'status', hidden: true });
     // Media / Chat need two extra virtual cables (VB-CABLE A+B). Hlasivka installs and renames them itself.
     const findIn = (re) => store.state.devices.inputs.find((n) => re.test(n)) || '';
     const autoPick = () => {
       const patch = {};
-      if (!M().mediaDevice) patch.mediaDevice = findIn(/Hlasivka Media Return|CABLE-A Output/i);
-      if (!M().chatDevice) patch.chatDevice = findIn(/Hlasivka Chat Return|CABLE-B Output/i);
-      if (patch.mediaDevice || patch.chatDevice) send(patch);
+      for (const [k, re] of [['mediaDevice', /Hlasivka Media Return|CABLE-A Output/i], ['chatDevice', /Hlasivka Chat Return|CABLE-B Output/i]]) {
+        const want = findIn(re), cur = M()[k] || '';
+        if (want && cur !== want) patch[k] = want;
+        else if (!want && cur && !/cable|hlasivka/i.test(cur)) patch[k] = '';  // never let a real mic sit in Media / Chat
+      }
+      if (Object.keys(patch).length) send(patch);
     };
     const guide = h('details', { class: 'card', open: !(M().mediaDevice || M().chatDevice) },
       h('summary', { style: 'cursor:pointer;font-weight:700;font-size:17px' }, t('Nastavit Média a Chat', 'Set up Media and Chat')),
@@ -110,7 +121,7 @@ export default {
       const m = M(), s = store.state;
       strips.master.f.setValue(m.masterDb ?? 0); strips.media.f.setValue(m.mediaDb ?? 0); strips.chat.f.setValue(m.chatDb ?? 0); strips.mic.f.setValue(m.micDb ?? 0);
       for (const k in strips) { strips[k].mute.paint(); strips[k].st.textContent = strips[k].status(); }
-      mix.setValue(m.chatMix ?? 0);
+      mix.setValue(m.chatMix ?? 0); shareFader.setValue?.(m.shareDb ?? -12);
       micInfo.replaceChildren(h('span', {}, s.selected.input || t('Výchozí mikrofon', 'Default mic')), h('br'), h('span', { class: 'note' }, t('Scéna: ', 'Scene: ') + s.profile.name));
       const loop = (m.mediaDevice || m.chatDevice) && !s.selected.monitorOutput;
       warn.hidden = !loop;
@@ -126,17 +137,18 @@ export default {
     store.on((w) => {
       if (w !== 'state') return;
       masterDev.value = store.state.selected.monitorOutput;
-      for (const [sel, k] of [[mediaDev, 'mediaDevice'], [chatDev, 'chatDevice']]) {
-        sel.replaceChildren(...inputOpts().map(([v, x]) => h('option', { value: v }, x)));
-        sel.value = M()[k] || '';
-      }
+      masterDev.replaceChildren(...[['', t('Výchozí výstup Windows', 'Windows default output')], ...(store.state.devices.speakers || store.state.devices.outputs).map((n) => [n, n])].map(([v, x]) => h('option', { value: v }, x)));
+      masterDev.value = store.state.selected.monitorOutput;
+      mediaDev.value = String(M().mediaEq || 0); chatDev.value = String(M().chatEq || 0);
+      autoPick();
       paint();
     });
 
     el.append(
-      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Mixer', 'Mixer')), h('p', {}, t('Jako SteelSeries Sonar: Média jsou hry, YouTube, Netflix a hudba, Chat je Discord nebo Teams. ChatMix jedním tahem přelije hlasitost mezi hrou a kamarády, Master ztlumí všechno.', 'Like SteelSeries Sonar: Media is games, YouTube, Netflix and music, Chat is Discord or Teams. ChatMix shifts the balance between the game and your friends in one move, Master turns everything down.')))),
-      warn, grid, chatmix, h('div', { style: 'height:14px' }), guide);
+      h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Mixer', 'Mixer')), h('p', {}, t('Média jsou hry, YouTube, Netflix a hudba, Chat je Discord nebo Teams. ChatMix jedním tahem přelije hlasitost mezi hrou a kamarády, Master ztlumí všechno.', 'Media is games, YouTube, Netflix and music, Chat is Discord or Teams. ChatMix shifts the balance between the game and your friends in one move, Master turns everything down.')))),
+      warn, grid, chatmix, h('div', { style: 'height:14px' }), share, h('div', { style: 'height:14px' }), guide);
     if (!store.state.mixer) store.state.mixer = { mediaDevice: '', chatDevice: '', mediaDb: 0, chatDb: 0, micDb: 0, masterDb: 0, chatMix: 0 };
+    autoPick();
     paint();
   },
 };

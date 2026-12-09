@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <juce_audio_devices/juce_audio_devices.h>
+#include "hlas/dsp/biquad.h"
 
 #include <hlas/analysis/pitch_detector.h>
 #include <hlas/triple_buffer.h>
@@ -60,6 +61,10 @@ public:
         float mediaDb = 0.0f, chatDb = 0.0f, micDb = 0.0f, masterDb = 0.0f;  // -60..+6 dB
         float chatMix = 0.0f;                  // -1 = only media, 0 = both full, +1 = only chat
         bool mediaMute = false, chatMute = false, masterMute = false;
+        int mediaEq = 0;        // 0 off, 1 games (footsteps), 2 movies (dialogue), 3 music (bass)
+        int chatEq = 0;         // 0 off, 1 voice clarity
+        bool shareMedia = false;  // also send Media into the virtual mic (others hear your music / game)
+        float shareDb = -12.0f;
     };
 
     AudioEngine();
@@ -155,6 +160,13 @@ private:
 
     std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR;
     std::vector<float> silence;  // maxBlock zeros: the input while muted
+    std::vector<float> shareBuf, shareTmp;  // Media (mono) shared into the virtual mic, per callback / per chunk
+    int shareIdx = 0;
+    std::atomic<float> shareG { 0.0f };
+    std::atomic<int> mediaEqWant { 0 }, chatEqWant { 0 };
+    int mediaEqHave = -1, chatEqHave = -1;
+    hlas::Biquad meq[2][3], ceq[2][3];  // [L/R][stage]
+    void applyChannelEq() noexcept;
     SecondaryInput media, chat;
     Mixer mix;
     std::atomic<bool> mediaActive { false }, chatActive { false };
