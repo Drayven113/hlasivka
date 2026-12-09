@@ -278,15 +278,15 @@ void testEngine (const juce::File& root)
     CHECK (rr != nullptr && rr->bitsPerSample == 24 && std::abs (rr->sampleRate - 48000.0) < 1 && rr->lengthInSamples == static_cast<juce::int64> (in.size()));
 
     // monitor: direct and broadcast source
-    e.setMonitor (true, -6.0f, false);
+    e.setMonitor (true, -6.0f, 0);
     render (e, in, bc, mon);
     CHECK (rms (mon.data() + 48000, 96000) > 0.01f);
-    e.setMonitor (true, -6.0f, true);
+    e.setMonitor (true, -6.0f, 1);
     render (e, in, bc, mon);
     bool match = true;
     for (size_t i = 100000; i < 100500; ++i) match = match && std::abs (mon[i] - bc[i] * 0.5012f) < 2e-3f;
     CHECK (match);
-    e.setMonitor (false, -6.0f, false);
+    e.setMonitor (false, -6.0f, 0);
 
     // mute and push-to-talk
     e.setMute (true);

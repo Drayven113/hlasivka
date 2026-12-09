@@ -49,7 +49,8 @@ export default {
         h('label', { class: 'opt' }, toggle({ label: t('Odposlech zapnut', 'Monitor on'), checked: m.enabled, onChange: (v) => setMon({ enabled: v }) }), h('span', {}, t('Slyšet se ve sluchátkách', 'Hear yourself in the headphones'))),
         h('p', { class: 'note' }, t('Jen se sluchátky. S reproduktory by vznikla zpětná vazba (pískání).', 'Headphones only. Speakers would cause feedback (howling).')),
         fader({ label: t('Hlasitost odposlechu', 'Monitor volume'), min: -60, max: 0, step: 0.5, value: m.volumeDb, def: -6, format: fmt.db, onInput: (v) => setMon({ volumeDb: v }) }),
-        h('div', { class: 'field' }, h('span', { class: 'muted', style: 'font-size:13px' }, t('Co slyšíš', 'What you hear')), seg([['direct', t('Přímý (nízká latence)', 'Direct (low latency)')], ['broadcast', t('Jak tě slyší ostatní', 'How others hear you')]], m.source, (v) => setMon({ source: v }), t('Zdroj odposlechu', 'Monitor source'))));
+        h('div', { class: 'field' }, h('span', { class: 'muted', style: 'font-size:13px' }, t('Co slyšíš', 'What you hear')), seg([['auto', t('Auto', 'Auto')], ['direct', t('Rychlý', 'Fast')], ['broadcast', t('Plný zvuk', 'Full sound')]], m.source, (v) => setMon({ source: v }), t('Zdroj odposlechu', 'Monitor source'))),
+        h('p', { class: 'note' }, t('Auto: bez efektů slyšíš rychlou verzi s menším zpožděním, jakmile zapneš dozvuk, autotune, harmonizér nebo změnu hlasu, přepne se na plný zvuk, jak tě slyší ostatní (zpoždění je o něco větší). Rychlý: nikdy bez efektů. Plný zvuk: vždy celý řetězec.', 'Auto: without effects you hear the fast version with less delay, as soon as you turn on reverb, autotune, harmonizer or a voice change it switches to the full sound, as others hear you (a bit more delay). Fast: never with effects. Full sound: always the whole chain.')));
     }
     async function setMon(a) { const r = await call('setMonitor', a); if (r.ok) store.state.settings.monitor = r.monitor; }
 
@@ -60,7 +61,7 @@ export default {
           : h('div', { class: 'report bad' }, t('Virtuální mikrofon chybí. Bez něj ostatní aplikace upravený hlas neuslyší.', 'The virtual mic is missing. Without it other apps can\'t hear your processed voice.')),
         h('div', { class: 'row' },
           h('button', { class: 'btn ' + (ok ? '' : 'primary'), onclick: () => installCable(false) }, ico('download', 18), ok ? t('Opravit virtuální mikrofon', 'Repair the virtual mic') : t('Nastavit automaticky', 'Set up automatically')),
-          h('button', { class: 'btn ghost', onclick: () => installCable(true) }, t('Přidat kanály pro Mixer', 'Add Mixer channels'))),
+          h('button', { class: 'btn ghost', onclick: () => installCable(true) }, t('Nainstalovat A+B pro Mixer', 'Install A+B for the Mixer'))),
         h('p', { class: 'note' }, t('Hlasivka stáhne oficiální VB-CABLE, nainstaluje ho a ve Windows ho uvidíš jako „Hlasivka Mic“. „Přidat kanály pro Mixer“ přidá i „Hlasivka Media“ a „Hlasivka Chat“. Windows se zeptá na oprávnění a ovladač, obojí potvrď.',
           'Hlasivka downloads the official VB-CABLE, installs it and Windows shows it as "Hlasivka Mic". "Add Mixer channels" also adds "Hlasivka Media" and "Hlasivka Chat". Windows asks for permission and about the driver; confirm both.')),
         h('p', { class: 'note' }, t('VB-CABLE je donationware od VB-Audio (vb-cable.com). Když ti slouží, podpoř autora dobrovolným příspěvkem. Hlasivka ho nenese s sebou, stahuje ho přímo od VB-Audio.', 'VB-CABLE is donationware by VB-Audio (vb-cable.com). If it works for you, support the author with a voluntary donation. Hlasivka doesn\'t ship it, it downloads it directly from VB-Audio.')),

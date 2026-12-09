@@ -148,6 +148,7 @@ void Bridge::flushPending()
 
 namespace
 {
+int monitorSourceId (const juce::String& s) { return s == "broadcast" ? 1 : s == "auto" ? 2 : 0; }
 AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
 {
     auto num = [&] (const char* k, float& f) { if (v.hasProperty (k)) f = static_cast<float> (static_cast<double> (v[k])); };
@@ -180,7 +181,7 @@ void Bridge::startEngine()
     AudioEngine::Config c;
     c.inputDevice = settings.inputDevice; c.monitorDevice = settings.monitorDevice; c.broadcastDevice = settings.broadcastDevice;
     c.inputChannel = settings.inputChannel; c.lowLatency = settings.lowLatency; c.bufferSamples = settings.bufferSamples;
-    eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, settings.monitorSource == "broadcast");
+    eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, monitorSourceId (settings.monitorSource));
     eng.setPtt (settings.pttEnabled, pttDown);
     eng.setMute (mute);
     eng.setBypass (bypass);
@@ -534,8 +535,8 @@ void Bridge::registerMethods()
     {
         settings.monitorEnabled = getBool (a, "enabled", settings.monitorEnabled);
         settings.monitorVolumeDb = juce::jlimit (-60.0f, 0.0f, static_cast<float> (getNum (a, "volumeDb", settings.monitorVolumeDb)));
-        if (has (a, "source")) settings.monitorSource = getStr (a, "source") == "broadcast" ? "broadcast" : "direct";
-        eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, settings.monitorSource == "broadcast");
+        if (has (a, "source")) { const auto m = getStr (a, "source"); settings.monitorSource = m == "broadcast" || m == "direct" ? m : "auto"; }
+        eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, monitorSourceId (settings.monitorSource));
         saveSettings();
         auto o = okVar();
         put (o, "monitor", settingsVar()["monitor"]);
@@ -897,6 +898,16 @@ void Bridge::registerMethods()
         auto o = okVar(); put (o, "path", f.getFullPathName());
         return o;
     };
+    sync["openLink"] = [] (const var& a)  // only VB-Audio pages (the shop for CABLE A+B)
+    {
+        const auto url = a["url"].toString();
+        const auto host = url.fromFirstOccurrenceOf ("https://", false, false).upToFirstOccurrenceOf ("/", false, false).toLowerCase();
+        const bool allowed = url.startsWith ("https://") && (host == "vb-audio.com" || host.endsWith (".vb-audio.com") || host == "vb-cable.com");
+        if (allowed) juce::URL (url).launchInDefaultBrowser();
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("ok", allowed);
+        return juce::var (o);
+    };
     sync["openFolder"] = [this] (const var& a)
     {
         const auto w = getStr (a, "which", "data");
@@ -1034,20 +1045,25 @@ void Bridge::registerMethods()
     {
         const bool ab = getBool (a, "ab", false);
         auto err = std::make_shared<juce::String>();
+        auto abMissing = std::make_shared<bool> (false);
         auto flag = alive;
-        runBg ([this, ab, err, flag]
+        runBg ([this, ab, err, abMissing, flag]
                {
                    *err = CableSetup::installBlocking (ab, [this, flag] (const juce::String& stage)
                    {
                        juce::MessageManager::callAsync ([this, flag, stage] { if (flag->load()) toast ("info", stage); });
-                   });
+                   }, abMissing.get());
                },
-               [this, err, done]
+               [this, err, abMissing, done]
                {
                    if (err->isNotEmpty()) { done (fail ("cable_install", *err)); return; }
                    auto r = sync["system.repairAudio"] (newObj());
-                   put (r, "messageCs", T ("Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený. V Discordu ho vyber jako vstup.",
-                                          "Done! The virtual mic \"Hlasivka Mic\" is ready. Pick it as the input in Discord."));
+                   put (r, "abMissing", *abMissing);
+                   put (r, "messageCs", *abMissing
+                            ? T ("Virtuální mikrofon „Hlasivka Mic“ je hotový. Média a Chat ale potřebují VB-CABLE A+B, který VB-Audio dává až po daru (osobní odkaz). Stáhni ho, nech zip ve Stažených a klikni znovu.",
+                                 "The virtual mic \"Hlasivka Mic\" is ready. Media and Chat need VB-CABLE A+B, which VB-Audio only gives out after a donation (a personal link). Download it, leave the zip in Downloads and click again.")
+                            : T ("Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený. V Discordu ho vyber jako vstup.",
+                                 "Done! The virtual mic \"Hlasivka Mic\" is ready. Pick it as the input in Discord."));
                    done (r);
                });
     };

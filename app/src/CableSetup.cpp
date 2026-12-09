@@ -3,8 +3,9 @@
 
 namespace
 {
-const char* kCableZip = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip";
-const char* kAbZip = "https://download.vb-audio.com/Download_CABLE/VBCABLE_A_B_Driver_Pack45.zip";
+// Newest pack first, the previous one as a fallback (the file name changes with every VB-Audio release).
+const char* kCableZips[] = { "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip",
+                             "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip" };
 
 juce::File workDir() { return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("HlasivkaCable"); }
 
@@ -118,25 +119,47 @@ int CableSetup::runElevatedHelper (const juce::StringArray& setupExes)
     return 3;
 }
 
-juce::String CableSetup::installBlocking (bool withAB, std::function<void (const juce::String&)> progress)
+juce::String CableSetup::installBlocking (bool withAB, std::function<void (const juce::String&)> progress, bool* abMissing)
 {
+    if (abMissing != nullptr) *abMissing = false;
     auto dir = workDir();
     dir.deleteRecursively();
     dir.createDirectory();
     progress (T ("Stahuju VB-CABLE z vb-audio.com…", "Downloading VB-CABLE from vb-audio.com…"));
-    if (auto e = fetchZip (kCableZip, dir.getChildFile ("cable")); e.isNotEmpty()) return e;
+    juce::String dlErr;
+    for (auto* url : kCableZips)
+        if ((dlErr = fetchZip (url, dir.getChildFile ("cable"))).isEmpty()) break;
+    if (dlErr.isNotEmpty()) return dlErr;
     juce::StringArray exes;
     const auto main = findExe (dir.getChildFile ("cable"), "VBCABLE_Setup_x64.exe");
     if (! main.existsAsFile()) return T ("V balíčku chybí instalátor.", "The package has no installer.");
     exes.add (main.getFullPathName());
     if (withAB)
     {
-        progress (T ("Stahuju CABLE A+B pro mixer…", "Downloading CABLE A+B for the mixer…"));
-        if (fetchZip (kAbZip, dir.getChildFile ("ab")).isEmpty())
+        progress (T ("Hledám stažený balíček CABLE A+B…", "Looking for a downloaded CABLE A+B package…"));
+        // The shop's zip holds the pack installer and the older per-cable zips; the per-cable setups accept -i -h (silent).
+        const juce::File folders[] = { juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"),
+                                       juce::File::getSpecialLocation (juce::File::userDesktopDirectory) };
+        juce::StringArray abExes;
+        for (auto& where : folders)
         {
-            auto ab = findExe (dir.getChildFile ("ab"), "*AB*Setup*.exe");
-            if (ab.existsAsFile()) exes.add (ab.getFullPathName());
+            if (! abExes.isEmpty()) break;
+            for (auto& z : where.findChildFiles (juce::File::findFiles, false, "VBCABLE_A_B_Driver_Pack*.zip"))
+            {
+                const auto out = dir.getChildFile ("ab");
+                juce::ZipFile (z).uncompressTo (out, true);
+                for (auto& n : out.findChildFiles (juce::File::findFiles, true, "*.zip"))
+                    juce::ZipFile (n).uncompressTo (n.getParentDirectory().getChildFile (n.getFileNameWithoutExtension()), true);
+                const auto a = findExe (out, "VBCABLE_A_Setup_x64.exe"), b = findExe (out, "VBCABLE_B_Setup_x64.exe");
+                if (a.existsAsFile() && b.existsAsFile()) { abExes.add (a.getFullPathName()); abExes.add (b.getFullPathName()); }
+                else if (auto pk = findExe (out, "VBCable_AB_PackSetup*.exe"); pk.existsAsFile()) abExes.add (pk.getFullPathName());
+                if (! abExes.isEmpty()) break;
+            }
+            if (abExes.isEmpty())  // an already unpacked installer
+                if (auto pk = where.findChildFiles (juce::File::findFiles, false, "VBCable_AB_PackSetup*.exe"); ! pk.isEmpty()) abExes.add (pk.getFirst().getFullPathName());
         }
+        if (! abExes.isEmpty()) exes.addArray (abExes);
+        else if (abMissing != nullptr) *abMissing = true;
     }
 
     progress (T ("Instaluju… potvrď prosím okna Windows.", "Installing… please confirm the Windows prompts."));
@@ -168,9 +191,9 @@ juce::String CableSetup::installBlocking (bool withAB, std::function<void (const
 bool CableSetup::supported() { return false; }
 int CableSetup::renameEndpoints() { return 0; }
 int CableSetup::runElevatedHelper (const juce::StringArray&) { return 1; }
-juce::String CableSetup::installBlocking (bool, std::function<void (const juce::String&)>)
+juce::String CableSetup::installBlocking (bool, std::function<void (const juce::String&)>, bool*)
 {
-    juce::ignoreUnused (kCableZip, kAbZip, &fetchZip, &findExe, &workDir);
+    juce::ignoreUnused (kCableZips, &fetchZip, &findExe, &workDir);
     return T ("Automatická instalace je jen ve Windows.", "Automatic install is Windows-only.");
 }
 

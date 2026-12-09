@@ -8,9 +8,11 @@
 // skipped for a kernel driver.
 namespace CableSetup
 {
-// Blocking; call from a background thread. withAB also fetches the CABLE A+B pack (donationware, used by the mixer).
+// Blocking; call from a background thread. The base VB-CABLE is downloaded from vb-audio.com. CABLE A+B (used by the mixer)
+// is NOT freely downloadable: VB-Audio gives a personal link after a donation. With withAB we look for a pack the user
+// already downloaded (Downloads / Desktop) and install that; abMissing is set when none was found.
 // Returns "" on success or an error text in the UI language.
-juce::String installBlocking (bool withAB, std::function<void (const juce::String& stage)> progress);
+juce::String installBlocking (bool withAB, std::function<void (const juce::String& stage)> progress, bool* abMissing = nullptr);
 
 // Entry point of the elevated helper: args after --cable-setup are setup exe paths. Returns the process exit code.
 int runElevatedHelper (const juce::StringArray& setupExes);

@@ -101,7 +101,7 @@ AppSettings AppSettings::fromVar (const juce::var& v)
     s.lowLatency = flag (v, "lowDelay", true);
     s.monitorEnabled = flag (v, "monitorEnabled", false);
     s.monitorVolumeDb = juce::jlimit (-60.0f, 0.0f, static_cast<float> (num (v, "monitorVolumeDb", -6.0)));
-    s.monitorSource = str (v, "monitorSource", "direct") == "broadcast" ? "broadcast" : "direct";
+    { const auto m = str (v, "monitorSource", "auto"); s.monitorSource = m == "broadcast" || m == "direct" ? m : "auto"; }
     s.duckDb = juce::jlimit (-30.0f, 0.0f, static_cast<float> (num (v, "duckDb", -8.0)));
     s.pttEnabled = flag (v, "pttEnabled", false);
     s.currentProfileId = str (v, "currentProfileId");

@@ -59,7 +59,7 @@ function makeMock() {
     { id: 'p3', name: 'Ba dum tss', file: 'rimshot.wav', gainDb: -4, destinations: { broadcast: true, monitor: false }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: '', colour: 12, playing: false },
   ];
   const lang = (() => { try { return localStorage.getItem('hlas.lang') || ((navigator.language || 'en').startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; } })();
-  const settings = { lang, language: lang, monitor: { enabled: false, volumeDb: -6, source: 'direct' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
+  const settings = { lang, language: lang, monitor: { enabled: false, volumeDb: -6, source: 'auto' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
   const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'Hlasivka Mic (VB-Audio Virtual Cable)', lowLatency: true, bufferSamples: 0 };
   const profileObj = (id) => ({ ...profiles.find((p) => p.id === id), createdIso: '2026-12-07T18:00:00Z', micNote: '', params: clone(paramsById[id]) });
   const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Low Latency Mode)' : 'Windows Audio', denoiserActive: true, mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice });
@@ -140,7 +140,7 @@ function makeMock() {
     'pads.play': (a) => { const p = pads.find((x) => x.id === a.id); p.playing = true; setTimeout(() => { p.playing = false; }, 1500); return ok(); },
     'pads.stopAll': () => { pads.forEach((p) => { p.playing = false; }); return ok(); },
     'replay.save': () => ok({ path: 'C:\\Users\\Filip\\AppData\\Roaming\\Hlasivka\\replays\\Hlasivka-2026-12-07-203000.wav' }),
-    openFolder: () => ok(),
+    openFolder: () => ok(), openLink: () => ok(),
     'test.record': (a) => { test.state = 'recording'; test.t0 = performance.now(); test.len = a.seconds || 8; setTimeout(() => { if (test.state === 'recording') test.state = 'idle'; }, test.len * 1000); return ok(); },
     'test.play': () => { test.state = 'playing'; setTimeout(() => { test.state = 'idle'; }, 2500); return ok(); },
     'test.stop': () => { test.state = 'idle'; return ok(); },

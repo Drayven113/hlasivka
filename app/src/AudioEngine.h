@@ -86,11 +86,17 @@ public:
     static juce::String findCableInput (const juce::StringArray& outputs);
 
     // --- control (message thread)
-    void setParams (const hlas::ChainParams& p) { params.write (p); }
+    void setParams (const hlas::ChainParams& p)
+    {
+        const auto& e = p.effects;  // effects only exist in the full chain, so Auto monitoring must use it while any is on
+        fxActive = (e.reverb.on && e.reverb.mix > 0.0f) || e.autotune.on || e.harmonizer.on || e.pitch.on || e.voiceFx.type != hlas::VoiceFxType::None;
+        params.write (p);
+    }
     void setBypass (bool on) { voice.setBypassAll (on); }
     void setMute (bool m) { muted = m; }
     void setPtt (bool enabled, bool down) { pttEnabled = enabled; pttDown = down; }
-    void setMonitor (bool enabled, float volumeDb, bool broadcastSource);
+    // source: 0 = direct (light, low delay), 1 = how others hear you, 2 = auto (full chain only while an effect is on)
+    void setMonitor (bool enabled, float volumeDb, int source);
     void setNoiseProfile (const std::vector<float>& binPower);
     void clearNoiseProfile();
     bool hasNoiseProfile() const { return ! noiseProfile.empty(); }
@@ -143,6 +149,7 @@ private:
     hlas::PitchDetector pitch;
     hlas::TripleBuffer<hlas::ChainParams> params;
     hlas::ChainParams tmpParams;
+    bool fullMonitor() const noexcept { return monitorBroadcast.load (std::memory_order_relaxed) || (monitorAuto.load (std::memory_order_relaxed) && fxActive.load (std::memory_order_relaxed)); }
     std::vector<float> noiseProfile;
 
     Config cfg;
@@ -155,7 +162,7 @@ private:
     std::atomic<bool> secondaryActive { false };
 
     std::atomic<bool> muted { false }, pttEnabled { false }, pttDown { false };
-    std::atomic<bool> monitorOn { false }, monitorBroadcast { false };
+    std::atomic<bool> monitorOn { false }, monitorBroadcast { false }, monitorAuto { false }, fxActive { false };
     std::atomic<float> monitorGain { 0.5f };
     float muteCur = 1.0f, monCur = 0.0f;
     std::atomic<float> monPeak { 0.0f }, bcPeak { 0.0f }, pitchHz { 0.0f }, pitchClarity { 0.0f };

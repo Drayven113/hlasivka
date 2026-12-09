@@ -28,7 +28,7 @@ struct AppSettings
     bool lowLatency = true;               // WASAPI low-latency shared mode (IAudioClient3), falls back to normal shared
     bool monitorEnabled = false;          // OFF by default: feedback risk with speakers
     float monitorVolumeDb = -6.0f;
-    juce::String monitorSource = "direct";  // "direct" | "broadcast"
+    juce::String monitorSource = "auto";  // "auto" | "direct" | "broadcast"
     float duckDb = -8.0f;
     bool pttEnabled = false;
     juce::String currentProfileId;

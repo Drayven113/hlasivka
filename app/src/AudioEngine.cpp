@@ -297,10 +297,11 @@ void AudioEngine::maintain()
 }
 
 // ---------------------------------------------------------------- control
-void AudioEngine::setMonitor (bool enabled, float volumeDb, bool broadcastSource)
+void AudioEngine::setMonitor (bool enabled, float volumeDb, int source)
 {
     monitorGain = juce::Decibels::decibelsToGain (juce::jlimit (-60.0f, 0.0f, volumeDb), -60.0f);
-    monitorBroadcast = broadcastSource;
+    monitorBroadcast = source == 1;
+    monitorAuto = source == 2;
     monitorOn = enabled;
 }
 
@@ -343,7 +344,7 @@ AudioEngine::Info AudioEngine::info() const
         i.inputLatencySamples = dev->getInputLatencyInSamples();
         i.outputLatencySamples = dev->getOutputLatencyInSamples();
         const double base = i.inputLatencySamples + i.outputLatencySamples + 2.0 * i.bufferSamples;
-        const int pathLat = monitorBroadcast.load() ? i.chainLatencySamples : monitor.latencySamples();
+        const int pathLat = fullMonitor() ? i.chainLatencySamples : monitor.latencySamples();
         i.monitorLatencyMs = 1000.0 * (base + pathLat) / rate;
         const double toMix = i.inputLatencySamples + i.bufferSamples + i.chainLatencySamples;
         i.broadcastLatencyMs = 1000.0 * toMix / rate + (i.secondaryOpen ? sec.latencyMs()
@@ -553,7 +554,7 @@ void AudioEngine::processChunk (const float* in, float* bc, float* mon, int n) n
     else { pitchHz.store (0.0f, std::memory_order_relaxed); pitchClarity.store (p.clarity, std::memory_order_relaxed); }
 
     const bool monEnabled = monitorOn.load (std::memory_order_relaxed);
-    const bool monBc = monitorBroadcast.load (std::memory_order_relaxed);
+    const bool monBc = fullMonitor();
 
     // monitor path (direct)
     if (monEnabled && ! monBc)
