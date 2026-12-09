@@ -62,7 +62,9 @@ UI je obyčejné HTML/JS v `ui/`. Můžeš ho vyvíjet v prohlížeči s ukázko
 - `app/`: JUCE 9 (audio zařízení, druhý výstup s kompenzací driftu, soundboard, nahrávání, úložiště, most do UI, lišta, zkratky).
 - `ui/`: webové UI ve WebView2, vlastní písma, bez frameworku.
 
-Licence knihoven: JUCE (Starter), RNNoise (BSD-3), libebur128 (MIT), Signalsmith Stretch a Linear (MIT), písma Urbanist (OFL 1.1). VB-CABLE je samostatný produkt VB-Audio (donationware).
+Hlasivka je svobodný software pod licencí GNU AGPLv3 (viz `LICENSE`), protože používá JUCE v režimu AGPLv3. Zdrojový kód je veřejný v tomto repozitáři.
+
+Licence knihoven: JUCE 9 (AGPLv3), RNNoise (BSD-3), libebur128 (MIT), Signalsmith Stretch a Linear (MIT), písma Urbanist (OFL 1.1). VB-CABLE je samostatný produkt VB-Audio (donationware).
 
 ## Co v1 ještě neumí
 

@@ -48,6 +48,7 @@ Name: "vbcable"; Description: "Nainstalovat VB-CABLE (virtuální mikrofon; dona
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}\licence"; DestName: "Hlasivka-AGPLv3.txt"
 Source: "..\third_party\rnnoise\COPYING"; DestDir: "{app}\licence"; DestName: "RNNoise.txt"
 Source: "..\third_party\libebur128\COPYING"; DestDir: "{app}\licence"; DestName: "libebur128.txt"; Flags: skipifsourcedoesntexist
 Source: "..\third_party\signalsmith-stretch\LICENSE.txt"; DestDir: "{app}\licence"; DestName: "signalsmith-stretch.txt"; Flags: skipifsourcedoesntexist

@@ -4,7 +4,7 @@ import { t, getLang, setLang } from './i18n.js';
 import { h, fmt, fader, toggle, seg, select, toast } from './widgets.js';
 
 const LIBS = [
-  ['JUCE 9', 'Starter licence', 'https://juce.com'], ['RNNoise', 'BSD-3-Clause', 'https://github.com/xiph/rnnoise'],
+  ['JUCE 9', 'AGPLv3', 'https://juce.com'], ['Hlasivka', 'AGPLv3', 'https://github.com/Drayven113/hlasivka'], ['RNNoise', 'BSD-3-Clause', 'https://github.com/xiph/rnnoise'],
   ['libebur128', 'MIT', 'https://github.com/jiixyj/libebur128'], ['Signalsmith Stretch', 'MIT', 'https://github.com/Signalsmith-Audio/signalsmith-stretch'],
   ['Urbanist', 'SIL Open Font License 1.1', 'https://fonts.google.com/specimen/Urbanist'], ['VB-CABLE (VB-Audio)', t('Donationware, samostatná instalace', 'Donationware, separate install'), 'https://vb-cable.com'], ['Lucide icons', 'ISC', 'https://lucide.dev'],
 ];
