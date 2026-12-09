@@ -86,8 +86,9 @@ export default {
       h('span', { class: 'row', style: 'gap:8px;color:var(--chat);flex-wrap:nowrap', html: '<b style="color:var(--ink)">Chat</b>' + ico(ICONS.chat, 20) }));
 
     const shareFader = fader({ label: t('Hlasitost médií v mikrofonu', 'Media level in the mic'), min: -40, max: 0, step: 1, value: M().shareDb ?? -12, def: -12, format: (v) => fmt.db(v), onInput: (v) => send({ shareDb: v }) });
+    const shareT = toggle({ label: t('Média i do mikrofonu', 'Media into the mic'), checked: !!M().shareMedia, onChange: (v) => send({ shareMedia: v }) });
     const share = h('div', { class: 'card stack' },
-      h('label', { class: 'opt' }, toggle({ label: t('Média i do mikrofonu', 'Media into the mic'), checked: !!M().shareMedia, onChange: (v) => send({ shareMedia: v }) }),
+      h('label', { class: 'opt' }, shareT,
         h('span', {}, h('b', {}, t('Poslat Média i do virtuálního mikrofonu', 'Send Media to the virtual mic too')), h('br'),
           h('span', { class: 'note' }, t('Ostatní (Discord, stream) uslyší tvoji hudbu nebo hru k hlasu. Vypnuto = slyšíš to jen ty. Do výstupu Windows proto vybírej Hlasivka Media, ne Mic Feed.', 'Others (Discord, stream) hear your music or game along with your voice. Off = only you hear it. Pick Hlasivka Media as the Windows output, never Mic Feed.')))),
       shareFader);
@@ -121,7 +122,7 @@ export default {
       const m = M(), s = store.state;
       strips.master.f.setValue(m.masterDb ?? 0); strips.media.f.setValue(m.mediaDb ?? 0); strips.chat.f.setValue(m.chatDb ?? 0); strips.mic.f.setValue(m.micDb ?? 0);
       for (const k in strips) { strips[k].mute.paint(); strips[k].st.textContent = strips[k].status(); }
-      mix.setValue(m.chatMix ?? 0); shareFader.setValue?.(m.shareDb ?? -12);
+      mix.setValue(m.chatMix ?? 0); shareFader.setValue?.(m.shareDb ?? -12); shareT.set(m.shareMedia);
       micInfo.replaceChildren(h('span', {}, s.selected.input || t('Výchozí mikrofon', 'Default mic')), h('br'), h('span', { class: 'note' }, t('Scéna: ', 'Scene: ') + s.profile.name));
       const loop = (m.mediaDevice || m.chatDevice) && !s.selected.monitorOutput;
       warn.hidden = !loop;

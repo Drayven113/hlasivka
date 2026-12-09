@@ -40,7 +40,7 @@ public:
     {
         juce::String inputDevice, monitorDevice, broadcastDevice;  // empty = default (broadcast: "CABLE Input" if present)
         int inputChannel = -1;      // -1 = average of the first two channels, k = mono pick
-        bool lowLatency = false;    // WASAPI exclusive
+        bool lowLatency = true;     // WASAPI low-latency shared mode
         int bufferSamples = 0;      // 0 = smallest offered
     };
     struct Info

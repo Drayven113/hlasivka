@@ -60,13 +60,13 @@ function makeMock() {
   ];
   const lang = (() => { try { return localStorage.getItem('hlas.lang') || ((navigator.language || 'en').startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; } })();
   const settings = { lang, language: lang, monitor: { enabled: false, volumeDb: -6, source: 'direct' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
-  const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'Hlasivka Mic (VB-Audio Virtual Cable)', lowLatency: false, bufferSamples: 0 };
+  const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'Hlasivka Mic (VB-Audio Virtual Cable)', lowLatency: true, bufferSamples: 0 };
   const profileObj = (id) => ({ ...profiles.find((p) => p.id === id), createdIso: '2026-12-07T18:00:00Z', micNote: '', params: clone(paramsById[id]) });
-  const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Exclusive Mode)' : 'Windows Audio', denoiserActive: true, mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice });
+  const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Low Latency Mode)' : 'Windows Audio', denoiserActive: true, mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice });
   const mixer = { mediaDevice: 'CABLE-A Output (VB-Audio Cable A)', chatDevice: 'CABLE-B Output (VB-Audio Cable B)', mediaEq: 0, chatEq: 0, shareMedia: false, shareDb: -12, mediaDb: -6, chatDb: 0, micDb: 0, masterDb: -3, chatMix: 0.2, mediaMute: false, chatMute: false, masterMute: false };
   let meters = {};
   let cable = /cable=0/.test(location.search) ? false : true;
-  const state = () => ({ version: '0.4.0', running: true, vbcableDetected: cable, cableAutoInstall: true,
+  const state = () => ({ version: '0.4.1', running: true, vbcableDetected: cable, cableAutoInstall: true,
     devices: { types: ['Windows Audio', 'Windows Audio (Exclusive Mode)'], currentType: latency().deviceType, inputs: ['Mikrofon (USB Audio Device)', 'Mikrofon (Realtek Audio)', 'CABLE-A Output (VB-Audio Cable A)', 'CABLE-B Output (VB-Audio Cable B)'], speakers: ['Sluchátka (Realtek Audio)', 'Reproduktory (SteelSeries Arctis 1 Wireless)'], outputs: ['Sluchátka (Realtek Audio)', 'Reproduktory (SteelSeries Arctis 1 Wireless)', 'Hlasivka Mic Feed - do not use (VB-Audio Virtual Cable)', 'Hlasivka Chat (VB-Audio Cable A)', 'Hlasivka Media (VB-Audio Cable B)'] },
     selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty: false, latency: latency(), meters, pads: clone(pads), mixer: clone(mixer) });
 
@@ -153,9 +153,9 @@ function makeMock() {
     'system.setTray': (a) => ok({ tray: !!a.on }),
     'system.setGlobalHotkeys': (a) => ok({ globalHotkeys: !!a.on }),
     'system.repairAudio': () => ok({ messageCs: 'Zařízení znovu otevřena, VB-CABLE nalezen.', state: state() }),
-    about: () => ok({ name: 'Hlasivka', version: '0.4.0', libraries: [] }),
+    about: () => ok({ name: 'Hlasivka', version: '0.4.1', libraries: [] }),
     'system.installCable': async () => { await new Promise((r) => setTimeout(r, 1200)); cable = true; return ok({ messageCs: 'Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený.', state: state() }); },
-    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.4.0', url: '', notes: '' }),
+    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.4.1', url: '', notes: '' }),
     'update.install': () => ok(),
     'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(),
   };

@@ -179,7 +179,7 @@ void Bridge::startEngine()
     eng.setMixer (mixerFrom (settings.mixer));
     AudioEngine::Config c;
     c.inputDevice = settings.inputDevice; c.monitorDevice = settings.monitorDevice; c.broadcastDevice = settings.broadcastDevice;
-    c.inputChannel = settings.inputChannel; c.lowLatency = false;  /* exclusive mode was removed: it blocked hearing yourself */ c.bufferSamples = settings.bufferSamples;
+    c.inputChannel = settings.inputChannel; c.lowLatency = settings.lowLatency; c.bufferSamples = settings.bufferSamples;
     eng.setMonitor (settings.monitorEnabled, settings.monitorVolumeDb, settings.monitorSource == "broadcast");
     eng.setPtt (settings.pttEnabled, pttDown);
     eng.setMute (mute);
@@ -1018,7 +1018,7 @@ void Bridge::registerMethods()
         if (AudioEngine::isVirtualDevice (settings.inputDevice)) settings.inputDevice = {};
         if (AudioEngine::isVirtualDevice (settings.monitorDevice)) settings.monitorDevice = {};
         if (! AudioEngine::isVirtualDevice (settings.broadcastDevice)) settings.broadcastDevice = {};  // re-detect the cable
-        settings.lowLatency = false;  // shared mode always opens; exclusive is opt-in
+        settings.lowLatency = false;  // plain shared mode always opens
         auto r = sync["setDevices"] (newObj());
         if (r.getDynamicObject() != nullptr && (bool) r["ok"])
             put (r, "messageCs", eng.vbCableDetected() ? T ("Hotovo: mikrofon a sluchátka jsou skutečná zařízení a virtuální mikrofon Hlasivka Mic běží.", "Done: your real mic and headphones are in use and the Hlasivka Mic virtual mic is running.") : T ("Mikrofon a sluchátka jsou nastavené, ale virtuální mikrofon chybí. Nastav ho tlačítkem výš.", "Mic and headphones are set, but the virtual mic is missing. Set it up with the button above."));

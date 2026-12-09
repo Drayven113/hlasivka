@@ -176,6 +176,9 @@ function topBar() {
     live1.classList.toggle('muted', m);
     live1.lastChild.textContent = m ? t('Ztlumeno', 'Muted') : t('Vysílání', 'On air');
   };
+  const feed = h('button', { class: 'btn', id: 'feedBtn', title: t('Mic feed: do vysílání jde tvůj hlas i všechno, co přehráváš (Média). Ostatní tě slyší i s hudbou nebo hrou.', 'Mic feed: your voice plus everything you play (Media) goes on air. Others hear you with your music or game.'),
+    onclick: async () => { const on = !(store.state.mixer || {}).shareMedia; const r = await call('mixer.set', { shareMedia: on }); if (r.ok) { store.state.mixer = r.mixer; emitChange('state'); } } });
+  const paintFeed = () => { const on = !!(store.state.mixer || {}).shareMedia; feed.innerHTML = ico('tv-minimal-play', 18) + 'Mic feed'; feed.classList.toggle('dark', on); feed.setAttribute('aria-pressed', String(on)); };
   const mIn = meter(), mOut = meter();
   const latM = h('b', {}, '–'), latB = h('b', {}, '–');
   const lat = h('span', { class: 'row full', style: 'gap:6px;flex-wrap:nowrap', title: t('Odhad zpoždění', 'Estimated latency') },
@@ -191,11 +194,11 @@ function topBar() {
     prof.replaceChildren(...s.profiles.map((p) => h('option', { value: p.id }, p.name)));
     prof.value = s.currentId;
     ab.set(!!s.settings.bypass);
-    paintMute();
+    paintMute(); paintFeed();
   });
   return h('header', { class: 'top' }, live1, prof, ab,
     h('div', { class: 'tmeters full', 'aria-label': t('Úrovně', 'Levels') }, h('span', {}, t('Vstup', 'In')), mIn, h('span', {}, t('Výstup', 'Out')), mOut),
-    h('div', { class: 'grow' }), lat, mute);
+    h('div', { class: 'grow' }), lat, feed, mute);
 }
 
 // ---------------------------------------------------------------- onboarding ------------------------------------------
@@ -272,9 +275,9 @@ async function boot() {
   }
   root.replaceChildren(titleBar(), h('div', { class: 'app' }, side, main), widget());
   await store.refresh();
-  if (!store.state) { root.append(h('p', { style: 'padding:24px' }, t('Nepodařilo se spojit s audio enginem.', 'Could not reach the audio engine.'))); return; }
+  if (!store.state) { window.hlasSplashDone?.(); root.append(h('p', { style: 'padding:24px' }, t('Nepodařilo se spojit s audio enginem.', 'Could not reach the audio engine.'))); return; }
   // The engine is the source of truth for the language (it also translates its own messages).
-  if (store.state.settings.lang && store.state.settings.lang !== getLang()) { setLang(store.state.settings.lang); return; }
+  if (store.state.settings.lang && store.state.settings.lang !== getLang()) { window.hlasSplashDone?.(); setLang(store.state.settings.lang); return; }
   $('.titlebar .ver').textContent = 'v' + store.state.version + (hlas.mock ? ' · demo' : '');
   for (const [id, , , view] of VIEWS) view.mount(views[id]);
   emitChange('state');
@@ -293,5 +296,6 @@ async function boot() {
   if (cb) banners.append(cb);
   checkUpdate(banners);
   window.__hlasModal = modal;
+  window.hlasSplashDone?.();
 }
-boot().catch((e) => { console.error(e); document.body.textContent = 'UI error: ' + e.message; });
+boot().catch((e) => { console.error(e); window.hlasSplashDone?.(); document.body.textContent = 'UI error: ' + e.message; });

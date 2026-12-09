@@ -73,7 +73,7 @@ juce::var AppSettings::toVar() const
     d->setProperty ("broadcastDevice", broadcastDevice);
     d->setProperty ("inputChannel", inputChannel);
     d->setProperty ("bufferSamples", bufferSamples);
-    d->setProperty ("lowLatency", lowLatency);
+    d->setProperty ("lowDelay", lowLatency);
     d->setProperty ("monitorEnabled", monitorEnabled);
     d->setProperty ("monitorVolumeDb", monitorVolumeDb);
     d->setProperty ("monitorSource", monitorSource);
@@ -97,7 +97,7 @@ AppSettings AppSettings::fromVar (const juce::var& v)
     s.broadcastDevice = str (v, "broadcastDevice");
     s.inputChannel = juce::jlimit (-1, 63, static_cast<int> (num (v, "inputChannel", -1)));
     s.bufferSamples = juce::jlimit (0, 8192, static_cast<int> (num (v, "bufferSamples", 0)));
-    s.lowLatency = flag (v, "lowLatency", false);
+    s.lowLatency = flag (v, "lowDelay", true);
     s.monitorEnabled = flag (v, "monitorEnabled", false);
     s.monitorVolumeDb = juce::jlimit (-60.0f, 0.0f, static_cast<float> (num (v, "monitorVolumeDb", -6.0)));
     s.monitorSource = str (v, "monitorSource", "direct") == "broadcast" ? "broadcast" : "direct";

@@ -67,7 +67,7 @@ juce::String AudioEngine::openMain()
     mainFailed = false;
     dm.getAvailableDeviceTypes();
 
-    const juce::String wanted = cfg.lowLatency ? "Windows Audio (Exclusive Mode)" : "Windows Audio";
+    const juce::String wanted = cfg.lowLatency ? "Windows Audio (Low Latency Mode)" : "Windows Audio";
     if (deviceTypes().contains (wanted) && dm.getCurrentAudioDeviceType() != wanted)
         dm.setCurrentAudioDeviceType (wanted, true);
     else if (dm.getCurrentDeviceTypeObject() == nullptr && ! deviceTypes().isEmpty())
@@ -111,7 +111,7 @@ juce::String AudioEngine::openMain()
     if ((err.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr) && cfg.lowLatency
         && dm.getCurrentAudioDeviceType() != "Windows Audio" && deviceTypes().contains ("Windows Audio"))
     {
-        // Exclusive mode is refused by many devices (or one is already in use): fall back to shared mode.
+        // Low-latency shared mode is refused by some drivers: fall back to the normal shared mode.
         dm.setCurrentAudioDeviceType ("Windows Audio", true);
         setup.inputDeviceName = defaultName (true); setup.outputDeviceName = defaultName (false); setup.bufferSize = 0;
         err = dm.setAudioDeviceSetup (setup, true);
@@ -245,8 +245,6 @@ void AudioEngine::start (const Config& c)
     {
         if (std::abs (sr - kRate) > 1.0)
             toast ("warn", T ("Zařízení běží na ", "The device runs at ") + juce::String (juce::roundToInt (sr)) + T (" Hz místo 48 000 Hz, odšumování je vypnuté.", " Hz instead of 48 000 Hz, noise removal is off."));
-        if (cfg.lowLatency && dm.getCurrentAudioDeviceType() != "Windows Audio (Exclusive Mode)")
-            toast ("warn", T ("Režim nízké latence (exclusive) není k dispozici, používám sdílený režim.", "Low-latency (exclusive) mode isn't available, using shared mode."));
     }
     openSecondary (true);
     openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));

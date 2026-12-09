@@ -25,7 +25,7 @@ struct AppSettings
     juce::String inputDevice, monitorDevice, broadcastDevice;  // empty = system default (broadcast: CABLE Input if present)
     int inputChannel = -1;                // -1 = average of L+R, k >= 0 = mono pick of channel k
     int bufferSamples = 0;                // 0 = smallest the device offers
-    bool lowLatency = false;              // WASAPI exclusive mode
+    bool lowLatency = true;               // WASAPI low-latency shared mode (IAudioClient3), falls back to normal shared
     bool monitorEnabled = false;          // OFF by default: feedback risk with speakers
     float monitorVolumeDb = -6.0f;
     juce::String monitorSource = "direct";  // "direct" | "broadcast"
