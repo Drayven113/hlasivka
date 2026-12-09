@@ -96,6 +96,29 @@ const VIEWS = [
 
 const navBtns = {};
 const views = {};
+// App-style tooltips: the native title bubble is replaced by one styled element (title moves to data-tip while hovered).
+(() => {
+  const tip = h('div', { class: 'tip', role: 'tooltip' });
+  let cur = null, timer = 0;
+  const hide = () => { clearTimeout(timer); tip.classList.remove('on'); if (cur) { cur.setAttribute('title', cur.dataset.tip || ''); cur = null; } };
+  document.addEventListener('mouseover', (e) => {
+    const el = e.target.closest && e.target.closest('[title]');
+    if (!el || el === cur || !el.getAttribute('title')) return;
+    hide();
+    cur = el; el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title');
+    timer = setTimeout(() => {
+      tip.textContent = el.dataset.tip; tip.classList.add('on');
+      const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
+      const x = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+      const y = r.bottom + 8 + hh > innerHeight ? Math.max(8, r.top - hh - 8) : r.bottom + 8;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    }, 350);
+  });
+  document.addEventListener('mouseout', (e) => { if (cur && !cur.contains(e.relatedTarget)) hide(); });
+  document.addEventListener('mousedown', hide);
+  document.body.append(tip);
+})();
+
 function go(id) {
   curView = id;
   if (document.body.classList.contains('mini')) setMini(false);
@@ -147,7 +170,7 @@ function widget() {
     const open = popKind !== kind || !document.body.classList.contains('popopen');
     popKind = open ? kind : null;
     document.body.classList.toggle('popopen', open);
-    win('mini', { on: true, height: open ? 340 : 84 });
+    win('mini', { on: true, height: open ? 232 : 84 });
     if (!open) return;
     if (kind === 'pads') {
       const list = store.state.pads || [];
