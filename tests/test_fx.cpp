@@ -163,29 +163,23 @@ TEST(reverb_decays_50db_within_1_5x_size_all_types) {
   }
 }
 
-TEST(reverb_every_fdn_line_reaches_the_output) {
-  // Room type: line lengths = lround(base * 0.9 * sr / 48000) | 1. Before any line has recirculated (< 2 x the
-  // shortest line) the output holds only the first arrivals of the lines: one click per line, at its length.
-  const int base[8] = {1087, 1283, 1427, 1597, 1759, 1933, 2083, 2269};
+TEST(reverb_tail_is_dense_and_silent_before_first_reflection) {
+  // Input diffusion + early reflections: silence until the first early tap (9 ms), then energy in every 10 ms window.
   Reverb rv;
   rv.prepare(kSr, 480);
   EffectsParams::Reverb p;
   p.on = true; p.type = ReverbType::Room; p.mix = 1.0f; p.preDelayMs = 0.0f; p.sizeS = 2.0f;
   rv.setParams(p);
-  const int t0 = 3000;  // let the 50 ms mix ramp finish first
-  std::vector<float> x(t0 + 4000, 0.0f);
+  const int t0 = 3000, tail = int(0.4 * kSr);
+  std::vector<float> x(t0 + tail, 0.0f);
   x[t0] = 1.0f;
-  for (int i = 0; i < t0 + 4000; i += 480) rv.process(x.data() + i, std::min(480, t0 + 4000 - i));
-  const int firstRepeat = 2 * ((int(std::lround(base[0] * 0.9)) | 1));
-  int found = 0;
-  for (int i = 0; i < 8; ++i) {
-    const int len = int(std::lround(base[i] * 0.9)) | 1;
-    if (len + 30 >= firstRepeat) continue;  // later lines overlap recirculated energy: skip
-    ++found;
-    CHECK(peak(x, t0 + len - 1, t0 + len + 30) > 0.02);
-  }
-  CHECK(found >= 7);
-  CHECK(peak(x, t0 + 1, t0 + int(std::lround(base[0] * 0.9)) - 2) < 1e-6);  // nothing before the first line
+  for (int i = 0; i < t0 + tail; i += 480) rv.process(x.data() + i, std::min(480, t0 + tail - i));
+  CHECK(peak(x, t0 + 1, t0 + int(0.008 * kSr)) < 1e-6);
+  const int win = int(0.01 * kSr);
+  int quiet = 0;
+  for (int i = t0 + int(0.02 * kSr); i + win < t0 + tail; i += win)
+    if (peak(x, i, i + win) < 1e-4) ++quiet;
+  CHECK(quiet == 0);
 }
 
 TEST(reverb_off_is_transparent_and_switching_off_fades_tail) {

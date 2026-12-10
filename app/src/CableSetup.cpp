@@ -144,7 +144,9 @@ juce::String CableSetup::installBlocking (bool withAB, std::function<void (const
         for (auto& where : folders)
         {
             if (! abExes.isEmpty()) break;
-            for (auto& z : where.findChildFiles (juce::File::findFiles, false, "VBCABLE_A_B_Driver_Pack*.zip"))
+            auto zips = where.findChildFiles (juce::File::findFiles, false, "VBCABLE_A_B_Driver_Pack*.zip");
+            zips.addArray (where.findChildFiles (juce::File::findFiles, false, "VBCable_AB_PackSetup*.zip"));  // current shop name
+            for (auto& z : zips)
             {
                 const auto out = dir.getChildFile ("ab");
                 juce::ZipFile (z).uncompressTo (out, true);

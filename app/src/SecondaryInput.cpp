@@ -25,6 +25,19 @@ juce::String SecondaryInput::open (const juce::String& deviceName, double mainSa
 {
     close();
     failed = false;
+    if (deviceName.startsWith ("app:"))
+    {
+        const auto exe = deviceName.substring (4).toStdString();
+        const auto pid = procloop::rootPid (exe);
+        if (pid == 0) return exe + " is not running";
+        auto c = std::make_unique<procloop::Capture>();
+        if (auto e = c->init (pid, juce::roundToInt (mainSampleRate)); ! e.empty()) return e;
+        setup (c->sampleRate(), mainSampleRate, mainBlock);
+        c->run ([this] (const float* l, const float* r, int n) { push (l, r, n); });
+        cap = std::move (c);
+        name = deviceName;
+        return {};
+    }
     dm = std::make_unique<juce::AudioDeviceManager>();
     dm->getAvailableDeviceTypes();
    #if JUCE_WINDOWS
@@ -56,6 +69,7 @@ juce::String SecondaryInput::open (const juce::String& deviceName, double mainSa
 void SecondaryInput::close()
 {
     ready = false;
+    if (cap != nullptr) { cap->stop(); cap.reset(); }
     if (dm != nullptr)
     {
         dm->removeAudioCallback (this);

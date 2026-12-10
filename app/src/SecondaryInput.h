@@ -11,6 +11,8 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include "ProcessLoopback.h"
+
 class SecondaryInput : private juce::AudioIODeviceCallback
 {
 public:
@@ -18,8 +20,9 @@ public:
 
     juce::String open (const juce::String& deviceName, double mainSampleRate, int mainBlock);  // English error or empty
     void close();
-    bool isOpen() const { return dm != nullptr && dm->getCurrentAudioDevice() != nullptr && ! failed.load(); }
-    bool hasFailed() const { return failed.load(); }
+    // deviceName "app:<exe>" captures that application's own audio (WASAPI process loopback) instead of a device.
+    bool isOpen() const { return (cap != nullptr || (dm != nullptr && dm->getCurrentAudioDevice() != nullptr)) && ! hasFailed(); }
+    bool hasFailed() const { return failed.load() || (cap != nullptr && cap->failed()); }
     juce::String deviceName() const { return name; }
 
     void push (const float* l, const float* r, int n) noexcept;  // capture thread (r may equal l for mono devices)
@@ -36,6 +39,7 @@ private:
     void setup (double inRate, double outRate, int outBlock);
 
     std::unique_ptr<juce::AudioDeviceManager> dm;
+    std::unique_ptr<procloop::Capture> cap;
     juce::String name;
     std::atomic<bool> failed { false }, ready { false };
     juce::AbstractFifo fifo { 1 };          // counts frames

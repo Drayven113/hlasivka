@@ -121,6 +121,9 @@
 // =====================================================================================================================
 #pragma once
 
+#include <set>
+#include <string>
+
 #include <functional>
 #include <map>
 
@@ -194,6 +197,7 @@ private:
     bool uiReady = false;
     std::vector<juce::var> pendingToasts;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
+    std::set<std::string> mutedApps;  // apps whose own output is muted for "app capture"; unmuted on exit
     std::atomic<int> busy { 0 };
     std::unique_ptr<juce::FileChooser> chooser;
 

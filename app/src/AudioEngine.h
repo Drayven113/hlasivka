@@ -50,7 +50,7 @@ public:
         double sampleRate = 0, monitorLatencyMs = 0, broadcastLatencyMs = 0, cpuPercent = 0;
         int bufferSamples = 0, inputLatencySamples = 0, outputLatencySamples = 0, chainLatencySamples = 0;
         unsigned long long secondaryUnderruns = 0;
-        bool mediaOpen = false, chatOpen = false;
+        bool mediaOpen = false, chatOpen = false, voiceOpen = false;
     };
     struct Levels { float monitorPeakDb, broadcastPeakDb, pitchHz, pitchClarity, mediaPeakDb, chatPeakDb; };
     // Sonar-style mixer: Media and Chat are captured from virtual cables (apps play into e.g. "CABLE-A Input", Hlasivka
@@ -58,6 +58,7 @@ public:
     struct Mixer
     {
         juce::String mediaDevice, chatDevice;  // capture device names, empty = channel off
+        juce::String voiceApp;  // "app:<exe>": that app's audio (e.g. an external AI voice changer) replaces the microphone
         float mediaDb = 0.0f, chatDb = 0.0f, micDb = 0.0f, masterDb = 0.0f;  // -60..+6 dB
         float chatMix = 0.0f;                  // -1 = only media, 0 = both full, +1 = only chat
         bool mediaMute = false, chatMute = false, masterMute = false;
@@ -167,7 +168,7 @@ private:
     float muteCur = 1.0f, monCur = 0.0f;
     std::atomic<float> monPeak { 0.0f }, bcPeak { 0.0f }, pitchHz { 0.0f }, pitchClarity { 0.0f };
 
-    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR;
+    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR, vL, vR;
     std::vector<float> silence;  // maxBlock zeros: the input while muted
     std::vector<float> shareBuf, shareTmp;  // Media (mono) shared into the virtual mic, per callback / per chunk
     int shareIdx = 0;
@@ -178,9 +179,9 @@ private:
     int mediaEqHave = -1, chatEqHave = -1;
     hlas::Biquad meq[2][3], ceq[2][3];  // [L/R][stage]
     void applyChannelEq() noexcept;
-    SecondaryInput media, chat;
+    SecondaryInput media, chat, aiVoice;
     Mixer mix;
-    std::atomic<bool> mediaActive { false }, chatActive { false };
+    std::atomic<bool> mediaActive { false }, chatActive { false }, voiceActive { false };
     std::atomic<float> mediaG { 1.0f }, chatG { 1.0f }, micG { 1.0f }, masterG { 1.0f };
     float mediaCur = 1.0f, chatCur = 1.0f, micCur = 1.0f, masterCur = 1.0f;
     std::atomic<float> mediaPeak { 0.0f }, chatPeak { 0.0f };

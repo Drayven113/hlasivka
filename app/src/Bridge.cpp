@@ -1,6 +1,7 @@
 #include "Bridge.h"
 #include "I18n.h"
 #include "CableSetup.h"
+#include "ProcessLoopback.h"
 
 #include <cmath>
 #include <hlas/json.h>
@@ -127,6 +128,7 @@ Bridge::~Bridge()
     stopTimer();
     for (int i = 0; i < 500 && busy.load() > 0; ++i) juce::Thread::sleep (10);
     alive->store (false);
+    for (auto& e : mutedApps) procloop::setMuted (e, false);  // never leave a user's app muted behind
     eng.stop();
 }
 
@@ -155,6 +157,7 @@ AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
     auto flag = [&] (const char* k, bool& b) { if (v.hasProperty (k)) b = static_cast<bool> (v[k]); };
     if (v.hasProperty ("mediaDevice")) m.mediaDevice = v["mediaDevice"].toString();
     if (v.hasProperty ("chatDevice")) m.chatDevice = v["chatDevice"].toString();
+    if (v.hasProperty ("voiceApp")) m.voiceApp = v["voiceApp"].toString();
     num ("mediaDb", m.mediaDb); num ("chatDb", m.chatDb); num ("micDb", m.micDb); num ("masterDb", m.masterDb); num ("chatMix", m.chatMix);
     flag ("mediaMute", m.mediaMute); flag ("chatMute", m.chatMute); flag ("masterMute", m.masterMute);
     flag ("shareMedia", m.shareMedia); num ("shareDb", m.shareDb); flag ("duck", m.duck); num ("duckDb", m.duckDb);
@@ -165,7 +168,7 @@ AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
 juce::var mixerVar (const AudioEngine::Mixer& m)
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("mediaDevice", m.mediaDevice); o->setProperty ("chatDevice", m.chatDevice);
+    o->setProperty ("mediaDevice", m.mediaDevice); o->setProperty ("chatDevice", m.chatDevice); o->setProperty ("voiceApp", m.voiceApp);
     o->setProperty ("mediaDb", m.mediaDb); o->setProperty ("chatDb", m.chatDb); o->setProperty ("micDb", m.micDb);
     o->setProperty ("masterDb", m.masterDb); o->setProperty ("chatMix", m.chatMix);
     o->setProperty ("mediaMute", m.mediaMute); o->setProperty ("chatMute", m.chatMute); o->setProperty ("masterMute", m.masterMute);
@@ -978,7 +981,38 @@ void Bridge::registerMethods()
         saveSettings();
         auto o = okVar(); put (o, "mixer", settings.mixer);
         const auto in = eng.info();
-        put (o, "mediaOpen", in.mediaOpen); put (o, "chatOpen", in.chatOpen);
+        put (o, "mediaOpen", in.mediaOpen); put (o, "chatOpen", in.chatOpen); put (o, "voiceOpen", in.voiceOpen);
+        return o;
+    };
+
+    // Applications that currently play audio (for the Media / Chat "capture an app" pickers).
+    async["mixer.apps"] = [this] (const var&, Done done)
+    {
+        auto apps = std::make_shared<std::vector<procloop::App>>();
+        runBg ([apps] { *apps = procloop::listApps(); },
+               [apps, done]
+               {
+                   juce::Array<var> a;
+                   for (auto& x : *apps) { auto o = newObj(); put (o, "exe", juce::String::fromUTF8 (x.exe.c_str())); put (o, "active", x.active); a.add (o); }
+                   auto r = okVar();
+                   put (r, "apps", var (a));
+                  #if JUCE_WINDOWS
+                   put (r, "supported", true);
+                  #else
+                   put (r, "supported", false);
+                  #endif
+                   done (r);
+               });
+    };
+    // Mutes (or restores) the captured app's own output so it is only heard through Hlasivka's mixer.
+    sync["mixer.muteApp"] = [this] (const var& a)
+    {
+        const auto exe = a["exe"].toString().toStdString();
+        const bool mute = getBool (a, "mute", false);
+        if (exe.empty()) return fail ("mute_app", T ("Chybí aplikace.", "No application given."));
+        const bool found = procloop::setMuted (exe, mute);
+        if (mute && found) mutedApps.insert (exe); else mutedApps.erase (exe);
+        auto o = okVar(); put (o, "found", found);
         return o;
     };
 

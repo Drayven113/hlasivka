@@ -201,7 +201,7 @@ void AudioEngine::updateMixGains()
 
 void AudioEngine::setMixer (const Mixer& m)
 {
-    const bool reMedia = m.mediaDevice != mix.mediaDevice, reChat = m.chatDevice != mix.chatDevice;
+    const bool reMedia = m.mediaDevice != mix.mediaDevice, reChat = m.chatDevice != mix.chatDevice, reVoice = m.voiceApp != mix.voiceApp;
     mix = m;
     mix.mediaDb = juce::jlimit (-60.0f, 6.0f, mix.mediaDb); mix.chatDb = juce::jlimit (-60.0f, 6.0f, mix.chatDb);
     mix.micDb = juce::jlimit (-60.0f, 6.0f, mix.micDb); mix.masterDb = juce::jlimit (-60.0f, 6.0f, mix.masterDb);
@@ -209,6 +209,7 @@ void AudioEngine::setMixer (const Mixer& m)
     updateMixGains();
     if (started && reMedia) openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));
     if (started && reChat) openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
+    if (started && reVoice) openCapture (aiVoice, mix.voiceApp, voiceActive, true, T ("AI hlas", "AI voice"));
 }
 
 void AudioEngine::testRecord (double seconds)
@@ -250,13 +251,14 @@ void AudioEngine::start (const Config& c)
     openSecondary (true);
     openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));
     openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
+    openCapture (aiVoice, mix.voiceApp, voiceActive, true, T ("AI hlas", "AI voice"));
 }
 
 void AudioEngine::stop()
 {
     started = false;
-    mediaActive = false; chatActive = false;
-    media.close(); chat.close();
+    mediaActive = false; chatActive = false; voiceActive = false;
+    media.close(); chat.close(); aiVoice.close();
     sec.close();
     secondaryActive = false;
     dm.removeAudioCallback (this);
@@ -278,11 +280,13 @@ void AudioEngine::maintain()
             openSecondary (false);
             openCapture (media, mix.mediaDevice, mediaActive, false, T ("Média", "Media"));
             openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
+            openCapture (aiVoice, mix.voiceApp, voiceActive, false, T ("AI hlas", "AI voice"));
         }
         return;
     }
     if (mix.mediaDevice.isNotEmpty() && (media.hasFailed() || ! media.isOpen())) openCapture (media, mix.mediaDevice, mediaActive, false, T ("Média", "Media"));
     if (mix.chatDevice.isNotEmpty() && (chat.hasFailed() || ! chat.isOpen())) openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
+    if (mix.voiceApp.isNotEmpty() && (aiVoice.hasFailed() || ! aiVoice.isOpen())) openCapture (aiVoice, mix.voiceApp, voiceActive, false, T ("AI hlas", "AI voice"));
     if (secondaryWanted && (sec.hasFailed() || ! sec.isOpen()))
     {
         if (! secondaryLostToasted)
@@ -330,6 +334,7 @@ AudioEngine::Info AudioEngine::info() const
     i.secondaryUnderruns = sec.underruns();
     i.mediaOpen = mediaActive.load() && media.isOpen();
     i.chatOpen = chatActive.load() && chat.isOpen();
+    i.voiceOpen = voiceActive.load() && aiVoice.isOpen();
     i.cpuPercent = d.getCpuUsage() * 100.0;
     i.denoiserActive = const_cast<hlas::VoiceChain&> (voice).denoiser().active();
     const double rate = dev != nullptr ? dev->getCurrentSampleRate() : sr;
@@ -372,7 +377,7 @@ void AudioEngine::prepareProcessing (double sampleRate, int block)
     board.prepare (sr, maxBlock);
     rec.prepare (sr);
     pitch.prepare (sr);
-    for (auto* v : { &shareBuf, &shareTmp, &silence, &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
+    for (auto* v : { &shareBuf, &shareTmp, &silence, &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR, &vL, &vR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
     tState = testIdle; tLen = 0; tPos = 0;
     tRaw.assign (static_cast<size_t> (15.0 * sr), 0.0f);
     tProc.assign (tRaw.size(), 0.0f);
@@ -418,6 +423,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
         }
         else
             src = in[0];  // only the picked channel is opened
+    }
+    if (voiceActive.load (std::memory_order_relaxed))  // an external AI voice changer's output stands in for the mic
+    {
+        aiVoice.pull (vL.data(), vR.data(), n);
+        for (int i = 0; i < n; ++i) rawBuf[static_cast<size_t> (i)] = 0.5f * (vL[static_cast<size_t> (i)] + vR[static_cast<size_t> (i)]);
+        src = rawBuf.data();
     }
     if (src == nullptr)
     {

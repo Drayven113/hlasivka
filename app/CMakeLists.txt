@@ -24,7 +24,7 @@ juce_add_gui_app(Hlasivka
   NEEDS_CURL FALSE)
 
 target_sources(Hlasivka PRIVATE
-  src/Main.cpp src/MainComponent.cpp src/MainComponent.h src/GlobalHotkeys.cpp src/GlobalHotkeys.h src/SecondaryInput.cpp src/SecondaryInput.h src/CableSetup.cpp src/CableSetup.h src/I18n.h
+  src/Main.cpp src/MainComponent.cpp src/MainComponent.h src/GlobalHotkeys.cpp src/GlobalHotkeys.h src/SecondaryInput.cpp src/SecondaryInput.h src/ProcessLoopback.cpp src/ProcessLoopback.h src/CableSetup.cpp src/CableSetup.h src/I18n.h
   src/AudioEngine.cpp src/AudioEngine.h src/SecondaryOutput.cpp src/SecondaryOutput.h
   src/Soundboard.cpp src/Soundboard.h src/Recorder.cpp src/Recorder.h
   src/Storage.cpp src/Storage.h src/Bridge.cpp src/Bridge.h src/SelfTest.cpp src/SelfTest.h)
@@ -45,6 +45,10 @@ target_link_libraries(Hlasivka PRIVATE
   juce::juce_gui_extra juce::juce_audio_utils juce::juce_audio_devices
   juce::juce_audio_formats juce::juce_dsp
   juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+if(WIN32)
+  target_link_libraries(Hlasivka PRIVATE ole32 mmdevapi uuid)
+endif()
 
 if(MSVC)
   target_compile_options(Hlasivka PRIVATE /utf-8)  # Czech string literals in the sources are UTF-8
