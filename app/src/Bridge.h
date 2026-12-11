@@ -32,7 +32,7 @@
 // setMonitor                                {enabled?:bool, volumeDb?:number(-60..0),
 //                                            source?:"direct"|"broadcast"}          monitor:{enabled,volumeDb,source}
 //                                            direct = "Přímý (nízká latence)", broadcast = "Jak tě slyší ostatní"
-// setParams                                 {params:ChainParams}                    params:ChainParams (clamped), dirty:true
+// setParams                                 {params:ChainParams}                    params:ChainParams (clamped), dirty:bool (differs from the saved scene)
 // setBypass                                 {on:bool}  A/B: delay-compensated raw  bypass:bool
 // setMute                                   {on:bool}  mutes the broadcast voice   mute:bool
 // setPtt                                    {enabled?:bool, down?:bool} push-to-talk; the UI/OS-level key handler sends
@@ -178,6 +178,7 @@ private:
     void flushPending();
     void toast (const juce::String& kind, const juce::String& textCs);
     void startEngine();
+    void applyMutes();
     void activate (const StoredProfile&);
     void saveSettings() { store.saveSettings (settings); }
     void applyLanguage();
@@ -190,6 +191,7 @@ private:
     AudioEngine eng;
     AppSettings settings;
     StoredProfile current;
+    juce::String savedParamsKey;  // JSON of the params last saved/loaded; dirty means the current ones differ
     bool dirty = false, mute = false, bypass = false, pttDown = false, openDevices = true;
     std::map<juce::String, Handler> sync;
     std::map<juce::String, AsyncHandler> async;

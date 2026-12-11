@@ -1,4 +1,4 @@
-import { store, live, navigate, hearEffects } from './app.js';
+import { store, live, hearEffects } from './app.js';
 import { h, fmt, fader, toggle, select, NOTE } from './widgets.js';
 import { t } from './i18n.js';
 import { ico } from './icons.js';
@@ -26,10 +26,29 @@ function model(list, pick, label) {
 }
 const pickHarm = (e) => e.harmonizer;
 
+// Mic effects (not voice changers): each one sets the engine's voiceFx type and turns the old pitch shifter off.
+const setFx = (type, amount) => (e) => { e.pitch.on = false; e.pitch.semitones = 0; e.pitch.formantSemitones = 0; e.voiceFx.type = type; if (amount !== undefined) e.voiceFx.amount = amount; };
+export const FX = [
+  { id: 'off', name: t('Bez efektu', 'No effect'), icon: 'smile', apply: setFx(0), type: 0 },
+  { id: 'radio', name: t('Rádio', 'Radio'), icon: 'radio', apply: setFx(2), type: 2 },
+  { id: 'phone', name: t('Telefon', 'Phone'), icon: 'phone', apply: setFx(3), type: 3 },
+  { id: 'mega', name: t('Megafon', 'Megaphone'), icon: 'megaphone', apply: setFx(4), type: 4 },
+  { id: 'retro', name: '8-bit', icon: 'gamepad-2', apply: setFx(5), type: 5 },
+  { id: 'robot', name: 'Robot', icon: 'bot', apply: setFx(1), type: 1 },
+  { id: 'demon', name: t('Démon', 'Demon'), icon: 'skull', apply: setFx(6), type: 6 },
+];
+const fxActive = (f) => store.params.effects.voiceFx.type === f.type;
+// Used by the widget's quick effects popup: [id, name, icon, apply(params), active()]
+export const quickList = () => FX.map((f) => [f.id, f.name, f.icon, (pp) => f.apply(pp.effects), () => fxActive(f)]);
+
+// Collapsed by default: the header (title + switch) is always visible, the details open on click.
 function card([title, ...icn], sub, onKey, ...body) {
   const sw = onKey ? toggle({ label: title + t(' zapnuto', ' on'), checked: onKey(), onChange: (v) => ed((e) => { onKey(e, v); }) }) : null;
-  const c = h('article', { class: 'card stack' }, h('div', { class: 'cardhead' }, h('div', { style: '--c:' + icn[1] }, h('span', { class: 'ic', style: 'margin-bottom:10px', html: ico(icn[0], 20) }), h('h2', {}, title), h('p', { class: 'muted', style: 'font-size:13px;margin-top:4px' }, sub)), sw), ...body);
-  if (sw) store.on(() => { sw.set(onKey()); c.style.opacity = onKey() ? 1 : 0.7; });
+  const inner = h('div', { class: 'stack fxbody', hidden: true }, ...body);
+  const head = h('button', { class: 'fxhead', 'aria-expanded': 'false', onclick: () => { const o = inner.hidden; inner.hidden = !o; head.setAttribute('aria-expanded', String(o)); } },
+    h('span', { class: 'ic', style: '--c:' + icn[1], html: ico(icn[0], 20) }), h('span', { class: 'ft' }, h('b', {}, title), h('small', { class: 'muted' }, sub)), h('span', { class: 'chev', html: ico('chevron-down', 18) }));
+  const c = h('article', { class: 'card fxcard' }, h('div', { class: 'cardhead' }, head, sw), inner);
+  if (sw) store.on(() => { sw.set(onKey()); c.classList.toggle('off', !onKey()); });
   return c;
 }
 const fx = (label, get, set, min, max, step, format, def) => {
@@ -69,11 +88,6 @@ export default {
       fx(t('Síla', 'Amount'), () => E().autotune.amount, (e, v) => (e.autotune.amount = v), 0, 1, 0.01, fmt.pct, 1),
       fx(t('Lidskost', 'Humanize'), () => E().autotune.humanize, (e, v) => (e.autotune.humanize = v), 0, 1, 0.01, fmt.pct, 0.2));
 
-    const pitch = card([t('Ladění a formant', 'Pitch and formant'), 'audio-waveform', 'var(--violet)'], t('Posun výšky hlasu. Formant mění „velikost“ hlasu nezávisle na výšce.', 'Shifts your pitch. The formant changes the "size" of the voice independently of pitch.'), (e, v) => (e ? (e.pitch.on = v) : E().pitch.on),
-      fx(t('Výška', 'Pitch'), () => E().pitch.semitones, (e, v) => (e.pitch.semitones = v), -12, 12, 0.1, (v) => fmt.num(v) + t(' půltónů', ' semitones'), 0),
-      fx(t('Formant', 'Formant'), () => E().pitch.formantSemitones, (e, v) => (e.pitch.formantSemitones = v), -12, 12, 0.1, (v) => fmt.num(v) + t(' půltónů', ' semitones'), 0),
-      h('label', { class: 'row muted' }, toggle({ label: t('Zachovat formant', 'Keep formant'), checked: E().pitch.preserveFormant, onChange: (v) => ed((e) => { e.pitch.preserveFormant = v; }) }), t('Zachovat přirozenou barvu hlasu', 'Keep your natural voice colour')));
-
     const voice = (i) => h('div', { class: 'stack card', style: 'background:var(--surf2)' },
       h('div', { class: 'row between' }, h('b', {}, t('Hlas ', 'Voice ') + (i + 1)), toggle({ label: t('Hlas ', 'Voice ') + (i + 1) + t(' zapnut', ' on'), checked: E().harmonizer.voices[i].on, onChange: (v) => ed((e) => { e.harmonizer.voices[i].on = v; }) })),
       fx(t('Interval (stupně)', 'Interval (steps)'), () => E().harmonizer.voices[i].interval, (e, v) => (e.harmonizer.voices[i].interval = Math.round(v)), -7, 7, 1, (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v)), 2),
@@ -91,10 +105,15 @@ export default {
       fx(t('Předzpoždění', 'Pre-delay'), () => E().reverb.preDelayMs, (e, v) => (e.reverb.preDelayMs = v), 0, 150, 1, fmt.ms, 25),
       fx('Mix', () => E().reverb.mix, (e, v) => (e.reverb.mix = v), 0, 1, 0.01, fmt.pct, 0.15));
 
-    const vfx = h('article', { class: 'card stack', style: '--c:var(--rose)' }, h('span', { class: 'ic', html: ico('venus', 20) }), h('h2', {}, t('Změna hlasu', 'Voice changer')),
-      h('p', { class: 'muted', style: 'font-size:13px' }, t('Dívka, hluboký hlas, robot, démon a další mají vlastní sekci s obrázky.', 'Girl, deep voice, robot, demon and more live in their own section with pictures.')),
-      h('button', { class: 'btn primary', style: 'justify-self:start', onclick: () => navigate('hlasy') }, t('Otevřít změnu hlasu', 'Open the voice changer')));
-    el.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Efekty', 'Effects')), h('p', {}, t('Efekty běží na cestě do vysílání. Ladicí efekty přidají asi 25 ms zpoždění, jen když jsou zapnuté. Chceš je slyšet? V Nastavení přepni odposlech na „Jak tě slyší ostatní“.', 'Effects run on the way to the broadcast. Pitch effects add about 25 ms of delay, only while on. Want to hear them? Set the monitor to "How others hear you" in Settings.')))),
-      h('div', { class: 'fxgrid' }, autotune, harm, pitch, vfx, reverb));
+    const btns = FX.map((f) => h('button', { 'aria-pressed': 'false', onclick: () => { ed((e) => f.apply(e)); } }, h('span', { html: ico(f.icon, 26) }), f.name));
+    const amt = fx(t('Síla efektu', 'Effect amount'), () => E().voiceFx.amount, (e, v) => { e.voiceFx.amount = v; }, 0, 1, 0.01, fmt.pct, 0.85);
+    store.on(() => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(fxActive(FX[i])))));
+    const mic = h('article', { class: 'card stack' }, h('div', { class: 'row' }, h('span', { class: 'ic', html: ico('mic-vocal', 20) }), h('div', {}, h('h2', {}, t('Efekty na mikrofon', 'Mic effects')),
+      h('p', { class: 'muted', style: 'font-size:13px' }, t('Jeden efekt najednou, slyší ho všichni ve vysílání. Zpět se vrátíš kartou Bez efektu.', 'One effect at a time, everyone on air hears it. Pick No effect to turn it off.')))),
+      h('div', { class: 'vfx' }, ...btns), amt);
+    const ai = h('article', { class: 'card stack comingsoon' }, h('span', { class: 'chip' }, ico('sparkles', 14), t('Připravujeme', 'Coming soon')), h('h2', {}, t('AI hlasy', 'AI voices')),
+      h('p', { class: 'muted', style: 'font-size:14px' }, t('Přirozeně znějící změněné hlasy přes AI model. Zatím se na nich pracuje.', 'Natural-sounding changed voices through an AI model. Still in the works.')));
+    el.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Efekty', 'Effects')), h('p', {}, t('Efekty běží na cestě do vysílání. Autotune a harmonizér přidají asi 25 ms zpoždění, jen když jsou zapnuté. Chceš je slyšet? V Mixeru (záložka Sluchátka) nastav odposlech na „Plný zvuk“.', 'Effects run on the way to the broadcast. Autotune and the harmonizer add about 25 ms of delay, only while on. Want to hear them? In the Mixer (Headphones tab) set the monitor to "Full sound".')))),
+      h('div', { class: 'fxgrid' }, mic, ai), h('div', { class: 'fxlist' }, autotune, harm, reverb));
   },
 };

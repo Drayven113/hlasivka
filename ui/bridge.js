@@ -53,22 +53,25 @@ function makeMock() {
   const paramsById = { zpev: defaultParams(), mluveni: defaultParams(), stream: defaultParams() };
   paramsById.zpev.effects.reverb.on = true;
   let currentId = 'mluveni';
+  const savedKey = Object.fromEntries(Object.entries(paramsById).map(([k, v]) => [k, JSON.stringify(v)]));
+  let dirty = false;
   const pads = [
     { id: 'p1', name: 'Airhorn', file: 'airhorn.wav', gainDb: -6, destinations: { broadcast: true, monitor: true }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: 'F5', colour: 9, playing: false },
     { id: 'p2', name: 'Potlesk', file: 'applause.mp3', gainDb: -8, destinations: { broadcast: true, monitor: true }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: 'F6', colour: 3, playing: false },
     { id: 'p3', name: 'Ba dum tss', file: 'rimshot.wav', gainDb: -4, destinations: { broadcast: true, monitor: false }, loop: false, trimStartS: 0, trimEndS: 0, hotkey: '', colour: 12, playing: false },
   ];
   const lang = (() => { try { return localStorage.getItem('hlas.lang') || ((navigator.language || 'en').startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; } })();
-  const settings = { lang, language: lang, monitor: { enabled: false, volumeDb: -6, source: 'auto' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M', ab: 'Ctrl+Shift+B', replay: 'Ctrl+Shift+R' } };
+  const settings = { lang, language: lang, monitor: { enabled: false, volumeDb: -6, source: 'auto' }, duckDb: -8, ptt: { enabled: false, down: false }, mute: false, bypass: false, firstRun: false, hotkeys: { mute: 'Ctrl+Shift+M' } };
   const selected = { input: 'Mikrofon (USB Audio Device)', inputChannel: -1, monitorOutput: 'Sluchátka (Realtek Audio)', broadcastOutput: '', broadcastResolved: 'Hlasivka Mic (VB-Audio Virtual Cable)', lowLatency: true, bufferSamples: 0 };
   const profileObj = (id) => ({ ...profiles.find((p) => p.id === id), createdIso: '2026-12-07T18:00:00Z', micNote: '', params: clone(paramsById[id]) });
   const latency = () => ({ monitorLatencyMs: selected.lowLatency ? 7.8 : 16.4, broadcastLatencyMs: 31.2, sampleRate: 48000, bufferSamples: 128, inputLatencySamples: 96, outputLatencySamples: 96, chainLatencySamples: 1103, secondaryOpen: true, sameDevice: false, broadcastDevice: selected.broadcastResolved, deviceType: selected.lowLatency ? 'Windows Audio (Low Latency Mode)' : 'Windows Audio', denoiserActive: true, mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice });
-  const mixer = { mediaDevice: 'CABLE-A Output (VB-Audio Cable A)', chatDevice: 'CABLE-B Output (VB-Audio Cable B)', mediaEq: 0, chatEq: 0, shareMedia: false, shareDb: -12, duck: false, duckDb: -12, mediaDb: -6, chatDb: 0, micDb: 0, masterDb: -3, chatMix: 0.2, mediaMute: false, chatMute: false, masterMute: false };
+  const neutralEq = () => ({ on: true, hpfHz: 0, lowShelf: { freq: 120, gainDb: 0 }, highShelf: { freq: 8000, gainDb: 0 }, bands: [180, 400, 800, 1600, 3200, 6400].map((f) => ({ on: true, freq: f, gainDb: 0, q: 1 })) });
+  const mixer = { mediaSrc: ['app:chrome.exe'], chatSrc: ['app:Discord.exe'], mutedApps: ['chrome.exe', 'Discord.exe'], mediaEq: neutralEq(), chatEq: neutralEq(), masterEq: neutralEq(), shareMedia: false, shareDb: -12, duck: false, duckDb: -12, mediaDb: -6, chatDb: 0, micDb: 0, masterDb: -3, chatMix: 0, mediaMute: false, chatMute: false, masterMute: false, presetsJson: '[]' };
   let meters = {};
   let cable = /cable=0/.test(location.search) ? false : true;
-  const state = () => ({ version: '0.4.10', running: true, vbcableDetected: cable, cableAutoInstall: true,
+  const state = () => ({ version: '0.5.0', running: true, vbcableDetected: cable, cableAutoInstall: true,
     devices: { types: ['Windows Audio', 'Windows Audio (Exclusive Mode)'], currentType: latency().deviceType, inputs: ['Mikrofon (USB Audio Device)', 'Mikrofon (Realtek Audio)', 'CABLE-A Output (VB-Audio Cable A)', 'CABLE-B Output (VB-Audio Cable B)'], speakers: ['Sluchátka (Realtek Audio)', 'Reproduktory (SteelSeries Arctis 1 Wireless)'], outputs: ['Sluchátka (Realtek Audio)', 'Reproduktory (SteelSeries Arctis 1 Wireless)', 'Hlasivka Mic Feed - do not use (VB-Audio Virtual Cable)', 'Hlasivka Chat (VB-Audio Cable A)', 'Hlasivka Media (VB-Audio Cable B)'] },
-    selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty: false, latency: latency(), meters, pads: clone(pads), mixer: clone(mixer) });
+    selected: clone(selected), settings: clone(settings), profiles: clone(profiles), currentId, profile: profileObj(currentId), dirty, latency: latency(), meters, pads: clone(pads), mixer: clone(mixer) });
 
   // live meters + pitch, a slowly "talking" fake voice
   let t = 0;
@@ -80,7 +83,7 @@ function makeMock() {
     meters = { levelerGainDb: voiced ? 3.5 + Math.sin(t) * 2 : 3.5, inputPeakDb: inPk, inputRmsDb: inPk - 9, gateOpen: voiced, gateGainDb: voiced ? 0 : -25, denoiseVad: voiced ? 0.9 : 0.05,
       deesserReductionDb: voiced && Math.random() > 0.8 ? 3 + Math.random() * 3 : 0, compGainReductionDb: voiced ? talk * 7 : 0, limiterReductionDb: talk > 0.95 ? 1.2 : 0,
       outputPeakDb: settings.mute ? -120 : inPk + 8, outputMomentaryLufs: voiced ? -16 - Math.random() * 2 : -40, outputShortTermLufs: -16.4,
-      monitorPeakDb: settings.monitor.enabled ? inPk : -120, mediaPeakDb: mixer.mediaDevice && !mixer.mediaMute ? -18 + Math.sin(t * 3.1) * 6 + Math.random() * 3 + mixer.mediaDb : -120, chatPeakDb: mixer.chatDevice && !mixer.chatMute && Math.sin(t * 0.9) > 0 ? -16 + Math.random() * 8 + mixer.chatDb : -120, broadcastPeakDb: settings.mute ? -120 : inPk + 8, secondaryUnderruns: 0, cpuPercent: 6 + Math.random(),
+      monitorPeakDb: settings.monitor.enabled ? inPk : -120, mediaPeakDb: mixer.mediaSrc.length && !mixer.mediaMute ? -18 + Math.sin(t * 3.1) * 6 + Math.random() * 3 + mixer.mediaDb : -120, chatPeakDb: mixer.chatSrc.length && !mixer.chatMute && Math.sin(t * 0.9) > 0 ? -16 + Math.random() * 8 + mixer.chatDb : -120, broadcastPeakDb: settings.mute ? -120 : inPk + 8, secondaryUnderruns: 0, cpuPercent: 6 + Math.random(),
       monitorLatencyMs: latency().monitorLatencyMs, broadcastLatencyMs: 31.2, padsPlaying: pads.filter((p) => p.playing).map((p) => p.id), muted: settings.mute };
     emit('meters', meters);
     const midi = voiced ? 57 + Math.sin(t * 0.7) * 3 + Math.sin(t * 34) * 0.12 : 0;
@@ -103,15 +106,15 @@ function makeMock() {
     setDevices: (a) => { Object.assign(selected, a); return ok({ state: state() }); },
     setLowLatency: (a) => { selected.lowLatency = !!a.on; return ok({ state: state() }); },
     setMonitor: (a) => { Object.assign(settings.monitor, a); return ok({ monitor: settings.monitor }); },
-    setParams: (a) => { paramsById[currentId] = clone(a.params); return ok({ params: a.params, dirty: true }); },
+    setParams: (a) => { paramsById[currentId] = clone(a.params); dirty = JSON.stringify(a.params) !== savedKey[currentId]; return ok({ params: a.params, dirty }); },
     setBypass: (a) => { settings.bypass = !!a.on; return ok({ bypass: settings.bypass }); },
     setMute: (a) => { settings.mute = !!a.on; return ok({ mute: settings.mute }); },
     setPtt: (a) => { Object.assign(settings.ptt, a); return ok({ ptt: settings.ptt }); },
     setSettings: (a) => { Object.assign(settings, a); if (a.language) settings.lang = a.language; return ok({ settings }); },
     'profiles.list': () => ok({ profiles, currentId }),
-    'profiles.load': (a) => { currentId = a.id; return ok({ profile: profileObj(a.id) }); },
-    'profiles.save': () => ok({ profile: profileObj(currentId) }),
-    'profiles.saveAs': (a) => { const id = 'p' + Date.now(); profiles.push({ id, name: a.name, kind: a.kind || 'speaking', hasNoiseProfile: false }); paramsById[id] = clone(paramsById[currentId]); currentId = id; return ok({ profile: profileObj(id) }); },
+    'profiles.load': (a) => { currentId = a.id; paramsById[a.id] = JSON.parse(savedKey[a.id]); dirty = false; return ok({ profile: profileObj(a.id) }); },
+    'profiles.save': () => { savedKey[currentId] = JSON.stringify(paramsById[currentId]); dirty = false; return ok({ profile: profileObj(currentId) }); },
+    'profiles.saveAs': (a) => { const id = 'p' + Date.now(); profiles.push({ id, name: a.name, kind: a.kind || 'speaking', hasNoiseProfile: false }); paramsById[id] = clone(paramsById[currentId]); savedKey[id] = JSON.stringify(paramsById[id]); dirty = false; currentId = id; return ok({ profile: profileObj(id) }); },
     'profiles.delete': (a) => { const i = profiles.findIndex((p) => p.id === a.id); if (i >= 0 && profiles.length > 1) profiles.splice(i, 1); if (currentId === a.id) currentId = profiles[0].id; return ok({ profiles, currentId }); },
     'profiles.rename': (a) => { const p = profiles.find((x) => x.id === a.id); if (p) p.name = a.name; return ok({ profile: profileObj(a.id) }); },
     'profiles.exportPath': (a) => ok({ path: 'C:\\Users\\Filip\\AppData\\Roaming\\Hlasivka\\profiles\\' + a.id + '.json' }),
@@ -148,17 +151,16 @@ function makeMock() {
     'test.analyze': () => { const env = (noise, gain) => Array.from({ length: 240 }, (_, i) => { const v = Math.max(0, Math.sin(i / 9) * Math.sin(i / 37)); return v > 0.15 ? v * gain : noise * (0.6 + Math.random() * 0.8); });
       return ok({ lengthS: 8, raw: { noiseDb: -47.5, voiceDb: -21.2, snrDb: 26.3, peakDb: -6.4, envelope: env(0.02, 0.35) }, processed: { noiseDb: -71.8, voiceDb: -14.1, snrDb: 57.7, peakDb: -1.0, envelope: env(0.0008, 0.8) } }); },
     'mixer.apps': () => ok({ supported: true, apps: [{ exe: 'Spotify.exe', active: true }, { exe: 'chrome.exe', active: true }, { exe: 'Discord.exe', active: false }] }),
-    'mixer.muteApp': () => ok({ found: true }),
-    'mixer.set': (a) => { Object.assign(mixer, a); return ok({ mixer: clone(mixer), mediaOpen: !!mixer.mediaDevice, chatOpen: !!mixer.chatDevice, voiceOpen: !!mixer.voiceApp }); },
+    'mixer.set': (a) => { Object.assign(mixer, a); return ok({ mixer: clone(mixer), mediaOpen: mixer.mediaSrc.length > 0, chatOpen: mixer.chatSrc.length > 0 }); },
     'system.get': () => ok({ autostart: false, tray: true, globalHotkeys: true, startupSound: true, supported: true }),
     'system.setStartupSound': (a) => ok({ startupSound: !!a.on }),
     'system.setAutostart': (a) => ok({ autostart: !!a.on }),
     'system.setTray': (a) => ok({ tray: !!a.on }),
     'system.setGlobalHotkeys': (a) => ok({ globalHotkeys: !!a.on }),
     'system.repairAudio': () => ok({ messageCs: 'Zařízení znovu otevřena, VB-CABLE nalezen.', state: state() }),
-    about: () => ok({ name: 'Hlasivka', version: '0.4.10', libraries: [] }),
+    about: () => ok({ name: 'Hlasivka', version: '0.5.0', libraries: [] }),
     'system.installCable': async () => { await new Promise((r) => setTimeout(r, 1200)); cable = true; return ok({ messageCs: 'Hotovo! Virtuální mikrofon „Hlasivka Mic“ je připravený.', state: state() }); },
-    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.4.10', url: '', notes: '' }),
+    'update.check': () => ok({ available: /update=1/.test(location.search), version: '0.5.0', url: '', notes: '' }),
     'update.install': () => ok(),
     'window.minimize': () => ok(), 'window.toggleMaximize': () => ok(), 'window.close': () => ok(), 'window.drag': () => ok(), 'window.mini': () => ok(), 'window.ready': () => ok(), 'window.quitNow': () => ok(),
   };

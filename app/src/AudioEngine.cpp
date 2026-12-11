@@ -194,22 +194,53 @@ void AudioEngine::updateMixGains()
     chatG = g (mix.chatDb, mix.chatMute) * (cm < 0.0f ? 1.0f + cm : 1.0f);
     shareG = mix.shareMedia ? juce::Decibels::decibelsToGain (juce::jlimit (-40.0f, 0.0f, mix.shareDb)) : 0.0f;
     duckG = mix.duck ? juce::Decibels::decibelsToGain (juce::jlimit (-20.0f, -3.0f, mix.duckDb)) : 1.0f;
-    mediaEqWant = juce::jlimit (0, 3, mix.mediaEq); chatEqWant = juce::jlimit (0, 1, mix.chatEq);
     micG = juce::Decibels::decibelsToGain (mix.micDb, -60.0f);
     masterG = g (mix.masterDb, mix.masterMute);
 }
 
+void AudioEngine::syncChannel (Chan& ch, const juce::StringArray& want, bool announce, const juce::String& label)
+{
+    juce::StringArray todo (want);
+    todo.removeEmptyStrings();
+    todo.removeDuplicates (false);
+    for (int k = 0; k < kSlots; ++k)  // free the slots whose source is no longer wanted
+        if (ch.name[k].isNotEmpty() && ! todo.contains (ch.name[k]))
+        {
+            ch.act[k] = false; ch.in[k].close(); ch.name[k] = {};
+        }
+    for (int k = 0; k < kSlots; ++k) if (ch.name[k].isNotEmpty()) todo.removeString (ch.name[k]);
+    for (const auto& nm : todo)
+        for (int k = 0; k < kSlots; ++k)
+            if (ch.name[k].isEmpty()) { ch.name[k] = nm; openCapture (ch.in[k], nm, ch.act[k], announce, label); break; }
+    bool any = false;
+    for (int k = 0; k < kSlots; ++k) any = any || ch.act[k].load();
+    ch.any = any;
+}
+
+void AudioEngine::maintainChannel (Chan& ch, const juce::String& label)
+{
+    bool any = false;
+    for (int k = 0; k < kSlots; ++k)
+    {
+        if (ch.name[k].isNotEmpty() && (ch.in[k].hasFailed() || ! ch.in[k].isOpen())) openCapture (ch.in[k], ch.name[k], ch.act[k], false, label);
+        any = any || ch.act[k].load();
+    }
+    ch.any = any;
+}
+
 void AudioEngine::setMixer (const Mixer& m)
 {
-    const bool reMedia = m.mediaDevice != mix.mediaDevice, reChat = m.chatDevice != mix.chatDevice, reVoice = m.voiceApp != mix.voiceApp;
     mix = m;
     mix.mediaDb = juce::jlimit (-60.0f, 6.0f, mix.mediaDb); mix.chatDb = juce::jlimit (-60.0f, 6.0f, mix.chatDb);
     mix.micDb = juce::jlimit (-60.0f, 6.0f, mix.micDb); mix.masterDb = juce::jlimit (-60.0f, 6.0f, mix.masterDb);
     mix.chatMix = juce::jlimit (-1.0f, 1.0f, mix.chatMix);
     updateMixGains();
-    if (started && reMedia) openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));
-    if (started && reChat) openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
-    if (started && reVoice) openCapture (aiVoice, mix.voiceApp, voiceActive, true, T ("AI hlas", "AI voice"));
+    eqBuf.write ({ mix.masterEq, mix.mediaEq, mix.chatEq });
+    if (started)
+    {
+        syncChannel (media, mix.mediaSrc, true, T ("Hlavní", "Main"));
+        syncChannel (chat, mix.chatSrc, true, "Chat");
+    }
 }
 
 void AudioEngine::testRecord (double seconds)
@@ -249,16 +280,19 @@ void AudioEngine::start (const Config& c)
             toast ("warn", T ("Zařízení běží na ", "The device runs at ") + juce::String (juce::roundToInt (sr)) + T (" Hz místo 48 000 Hz, odšumování je vypnuté.", " Hz instead of 48 000 Hz, noise removal is off."));
     }
     openSecondary (true);
-    openCapture (media, mix.mediaDevice, mediaActive, true, T ("Média", "Media"));
-    openCapture (chat, mix.chatDevice, chatActive, true, "Chat");
-    openCapture (aiVoice, mix.voiceApp, voiceActive, true, T ("AI hlas", "AI voice"));
+    syncChannel (media, mix.mediaSrc, true, T ("Hlavní", "Main"));
+    syncChannel (chat, mix.chatSrc, true, "Chat");
 }
 
 void AudioEngine::stop()
 {
     started = false;
-    mediaActive = false; chatActive = false; voiceActive = false;
-    media.close(); chat.close(); aiVoice.close();
+    for (int k = 0; k < kSlots; ++k)
+    {
+        media.act[k] = false; chat.act[k] = false; media.in[k].close(); chat.in[k].close();
+        media.name[k] = {}; chat.name[k] = {};
+    }
+    media.any = false; chat.any = false;
     sec.close();
     secondaryActive = false;
     dm.removeAudioCallback (this);
@@ -278,15 +312,13 @@ void AudioEngine::maintain()
         {
             toast ("info", T ("Zvukové zařízení je zpět.", "The audio device is back."));
             openSecondary (false);
-            openCapture (media, mix.mediaDevice, mediaActive, false, T ("Média", "Media"));
-            openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
-            openCapture (aiVoice, mix.voiceApp, voiceActive, false, T ("AI hlas", "AI voice"));
+            syncChannel (media, mix.mediaSrc, false, T ("Hlavní", "Main"));
+            syncChannel (chat, mix.chatSrc, false, "Chat");
         }
         return;
     }
-    if (mix.mediaDevice.isNotEmpty() && (media.hasFailed() || ! media.isOpen())) openCapture (media, mix.mediaDevice, mediaActive, false, T ("Média", "Media"));
-    if (mix.chatDevice.isNotEmpty() && (chat.hasFailed() || ! chat.isOpen())) openCapture (chat, mix.chatDevice, chatActive, false, "Chat");
-    if (mix.voiceApp.isNotEmpty() && (aiVoice.hasFailed() || ! aiVoice.isOpen())) openCapture (aiVoice, mix.voiceApp, voiceActive, false, T ("AI hlas", "AI voice"));
+    maintainChannel (media, T ("Hlavní", "Main"));
+    maintainChannel (chat, "Chat");
     if (secondaryWanted && (sec.hasFailed() || ! sec.isOpen()))
     {
         if (! secondaryLostToasted)
@@ -332,9 +364,11 @@ AudioEngine::Info AudioEngine::info() const
     i.secondaryOpen = secondaryActive.load() && sec.isOpen();
     i.broadcastName = sec.deviceName();
     i.secondaryUnderruns = sec.underruns();
-    i.mediaOpen = mediaActive.load() && media.isOpen();
-    i.chatOpen = chatActive.load() && chat.isOpen();
-    i.voiceOpen = voiceActive.load() && aiVoice.isOpen();
+    for (int k = 0; k < kSlots; ++k)
+    {
+        i.mediaOpen = i.mediaOpen || (media.act[k].load() && media.in[k].isOpen());
+        i.chatOpen = i.chatOpen || (chat.act[k].load() && chat.in[k].isOpen());
+    }
     i.cpuPercent = d.getCpuUsage() * 100.0;
     i.denoiserActive = const_cast<hlas::VoiceChain&> (voice).denoiser().active();
     const double rate = dev != nullptr ? dev->getCurrentSampleRate() : sr;
@@ -377,6 +411,8 @@ void AudioEngine::prepareProcessing (double sampleRate, int block)
     board.prepare (sr, maxBlock);
     rec.prepare (sr);
     pitch.prepare (sr);
+    for (auto& ch : peq) for (auto& side : ch) side.prepare (sr, maxBlock);
+    eqBuf.write ({ mix.masterEq, mix.mediaEq, mix.chatEq });
     for (auto* v : { &shareBuf, &shareTmp, &silence, &rawBuf, &bcBuf, &monBuf, &padAll, &padOnly, &medL, &medR, &chL, &chR, &vL, &vR }) v->assign (static_cast<size_t> (maxBlock), 0.0f);
     tState = testIdle; tLen = 0; tPos = 0;
     tRaw.assign (static_cast<size_t> (15.0 * sr), 0.0f);
@@ -424,29 +460,26 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
         else
             src = in[0];  // only the picked channel is opened
     }
-    if (voiceActive.load (std::memory_order_relaxed))  // an external AI voice changer's output stands in for the mic
-    {
-        aiVoice.pull (vL.data(), vR.data(), n);
-        for (int i = 0; i < n; ++i) rawBuf[static_cast<size_t> (i)] = 0.5f * (vL[static_cast<size_t> (i)] + vR[static_cast<size_t> (i)]);
-        src = rawBuf.data();
-    }
     if (src == nullptr)
     {
         std::fill (rawBuf.begin(), rawBuf.begin() + n, 0.0f);
         src = rawBuf.data();
     }
     // Media / Chat are pulled first: Media may also be shared into the virtual mic inside processChunk.
-    const bool mOn = ! sameDevice && mediaActive.load (std::memory_order_relaxed), cOn = ! sameDevice && chatActive.load (std::memory_order_relaxed);
-    if (mOn) media.pull (medL.data(), medR.data(), n);
-    if (cOn) chat.pull (chL.data(), chR.data(), n);
-    applyChannelEq();
-    if (mOn || cOn)
-        for (int c = 0; c < 2; ++c)
-        {
-            float* buf[2] = { c == 0 ? medL.data() : medR.data(), c == 0 ? chL.data() : chR.data() };
-            if (mediaEqHave > 0 && mOn) for (auto& b : meq[c]) b.process (buf[0], n);
-            if (chatEqHave > 0 && cOn) for (auto& b : ceq[c]) b.process (buf[1], n);
-        }
+    if (eqBuf.readLatest (eqTmp)) applyEq (eqTmp);
+    const bool mOn = ! sameDevice && media.any.load (std::memory_order_relaxed), cOn = ! sameDevice && chat.any.load (std::memory_order_relaxed);
+    auto pullChan = [&] (Chan& ch, float* l, float* r)
+    {
+        std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f);
+        for (int k = 0; k < kSlots; ++k)
+            if (ch.act[k].load (std::memory_order_relaxed))
+            {
+                ch.in[k].pull (vL.data(), vR.data(), n);
+                for (int i = 0; i < n; ++i) { l[i] += vL[static_cast<size_t> (i)]; r[i] += vR[static_cast<size_t> (i)]; }
+            }
+    };
+    if (mOn) { pullChan (media, medL.data(), medR.data()); peq[1][0].process (medL.data(), n); peq[1][1].process (medR.data(), n); }
+    if (cOn) { pullChan (chat, chL.data(), chR.data()); peq[2][0].process (chL.data(), n); peq[2][1].process (chR.data(), n); }
     // Ducking: Media drops while you speak. Voice = last block of the processed mic (gated, denoised) above -40 dBFS.
     // Attack ~25 ms, hold 0.4 s, release ~0.8 s (Auphonic / OBS sidechain values), so words never pump.
     if (mOn)
@@ -505,8 +538,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
         const float cl = cOn ? chL[k] * chatCur : 0.0f, cr = cOn ? chR[k] * chatCur : 0.0f;
         pm = juce::jmax (pm, std::abs (ml), std::abs (mr));
         pc = juce::jmax (pc, std::abs (cl), std::abs (cr));
-        if (L != nullptr) L[i] = juce::jlimit (-1.0f, 1.0f, (mainOut[i] + ml + cl) * masterCur);
-        if (R != nullptr) R[i] = juce::jlimit (-1.0f, 1.0f, (mainOut[i] + mr + cr) * masterCur);
+        vL[k] = (mainOut[i] + ml + cl) * masterCur;
+        vR[k] = (mainOut[i] + mr + cr) * masterCur;
+    }
+    peq[0][0].process (vL.data(), n); peq[0][1].process (vR.data(), n);  // headphone EQ on the whole mix
+    for (int i = 0; i < n; ++i)
+    {
+        if (L != nullptr) L[i] = juce::jlimit (-1.0f, 1.0f, vL[static_cast<size_t> (i)]);
+        if (R != nullptr) R[i] = juce::jlimit (-1.0f, 1.0f, vR[static_cast<size_t> (i)]);
     }
     for (int c = 2; c < numOut; ++c)
         if (out[c] != nullptr) std::fill (out[c], out[c] + n, 0.0f);
@@ -515,30 +554,19 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
     chatPeak.store (juce::jmax (pc, chatPeak.load (std::memory_order_relaxed) * decay), std::memory_order_relaxed);
 }
 
-// Listening presets for Media / Chat. Coefficients are set on the audio thread when the choice changes (no locks).
-void AudioEngine::applyChannelEq() noexcept
+// Channel EQs (headphone master, Main, Chat): same 8-band layout as the mic EQ. Runs on the audio thread when the UI sent a change.
+void AudioEngine::applyEq (const std::array<hlas::ChainParams::Eq, 3>& set) noexcept
 {
-    const int mw = mediaEqWant.load (std::memory_order_relaxed), cw = chatEqWant.load (std::memory_order_relaxed);
-    if (mw != mediaEqHave)
-    {
-        mediaEqHave = mw;
-        for (auto& side : meq)
+    for (size_t ch = 0; ch < 3; ++ch)
+        for (auto& side : peq[ch])
         {
-            for (auto& b : side) { b.prepare (sr, maxBlock); b.reset(); b.setPassthrough(); }
-            if (mw == 1) { side[0].setLowShelf (100, -2, 0.7); side[1].setPeaking (2500, 4, 1.0); side[2].setHighShelf (8000, 2, 0.7); }  // footsteps & cues
-            if (mw == 2) { side[0].setPeaking (250, -2, 1.0); side[1].setPeaking (2800, 4, 0.8); side[2].setHighShelf (10000, 1, 0.7); }  // dialogue
-            if (mw == 3) { side[0].setLowShelf (90, 4, 0.7); side[1].setPeaking (400, -1.5, 1.0); side[2].setHighShelf (10000, 2.5, 0.7); }  // music
+            const auto& e = set[ch];
+            side.setHpf (e.on ? e.hpfHz : 0.0f);
+            side.setLowShelf ({ e.lowShelf.freq, e.lowShelf.gainDb, 0.71f, e.on });
+            for (int i = 0; i < hlas::ParametricEq::kPeaks; ++i)
+                side.setPeak (i, { e.bands[i].freq, e.bands[i].gainDb, e.bands[i].q, e.on && e.bands[i].on });
+            side.setHighShelf ({ e.highShelf.freq, e.highShelf.gainDb, 0.71f, e.on });
         }
-    }
-    if (cw != chatEqHave)
-    {
-        chatEqHave = cw;
-        for (auto& side : ceq)
-        {
-            for (auto& b : side) { b.prepare (sr, maxBlock); b.reset(); b.setPassthrough(); }
-            if (cw == 1) { side[0].setHighpass (120, 0.7); side[1].setPeaking (300, -2, 1.0); side[2].setPeaking (3000, 5, 0.9); }  // voices up front
-        }
-    }
 }
 
 void AudioEngine::processMono (const float* in, float* bc, float* mon, int n) noexcept

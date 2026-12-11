@@ -1,12 +1,11 @@
 import hlas from './bridge.js';
-import { h, $, fmt, meter, seg, toast, modal } from './widgets.js';
+import { h, $, fmt, meter, toast, modal } from './widgets.js';
 import { ico } from './icons.js';
 import { t, getLang, setLang } from './i18n.js';
 import studio from './studio.js';
 import scenes from './scenes.js';
 import soundtest from './soundtest.js';
-import effects from './effects.js';
-import voices, { quickList } from './voices.js';
+import effects, { quickList } from './effects.js';
 import pads from './pads.js';
 import mixer from './mixer.js';
 import settings from './settings.js';
@@ -19,11 +18,12 @@ export const store = {
   // Mutate params locally, re-render subscribers, send to the engine debounced (~30 ms).
   edit(mutate) {
     mutate(this.state.profile.params);
-    this.state.dirty = true;
+    this.state.dirty = true;  // optimistic, the engine answers whether the params really differ from the saved scene
     clearTimeout(this._t);
     this._t = setTimeout(async () => {
       const r = await hlas.call('setParams', { params: this.state.profile.params });
       if (r.ok && r.params) this.state.profile.params = r.params;
+      if (r.ok && typeof r.dirty === 'boolean') this.state.dirty = r.dirty;
     }, 30);
     emitChange('params');
   },
@@ -47,7 +47,7 @@ export const live = { meters: null, pitch: null, subs: { meters: new Set(), pitc
 for (const ev of ['meters', 'pitch', 'calib.level']) hlas.on(ev, (p) => { live[ev] = p; live.subs[ev].forEach((f) => f(p)); });
 hlas.on('state', (s) => store.setState(s));
 hlas.on('toast', (x) => toast(x.kind || 'info', x.textCs));
-hlas.on('confirmQuit', async () => { if ((await askUnsaved()) !== 'stay') hlas.call('window.quitNow', {}); });
+hlas.on('confirmQuit', async () => { if (!store.state?.dirty || (await askUnsaved()) !== 'stay') hlas.call('window.quitNow', {}); });
 
 // Scene switching used by the top bar, the widget and the studio row.
 // Unsaved scene edits: resolves 'save' | 'discard' | 'stay' (closing the box counts as 'stay').
@@ -64,8 +64,13 @@ function askUnsaved() {
       }]], () => done('stay'));
   });
 }
-const EDITING = new Set(['studio', 'hlasy', 'efekty']);  // the views that change the active scene
+const EDITING = new Set(['studio', 'efekty']);  // the views that change the active scene
 let curView = '';
+// Throws away unsaved edits: the saved scene is loaded again, so the engine and the screen are back to what was saved.
+async function discardChanges() {
+  const r = await hlas.call('profiles.load', { id: store.state.currentId });
+  if (r.ok) await store.refresh();
+}
 export async function loadScene(id) {
   if (store.state.dirty && id !== store.state.currentId && (await askUnsaved()) === 'stay') return;
   const r = await call('profiles.load', { id });
@@ -87,7 +92,6 @@ const VIEWS = [
   ['studio', t('Studio', 'Studio'), 'sliders-horizontal', studio],
   ['mixer', t('Mixer', 'Mixer'), 'audio-lines', mixer],
   ['sceny', t('Scény', 'Scenes'), 'layers-plus', scenes],
-  ['hlasy', t('Změna hlasu', 'Voice changer'), 'venus', voices],
   ['efekty', t('Efekty', 'Effects'), 'wand-sparkles', effects],
   ['soundboard', t('Soundboard', 'Soundboard'), 'layout-grid', pads],
   ['test', t('Kontrola mikrofonu', 'Mic check'), 'flask-conical', soundtest],
@@ -133,7 +137,11 @@ function go(id) {
 }
 // Leaving the editor with unsaved changes asks first.
 export async function navigate(id) {
-  if (store.state?.dirty && EDITING.has(curView) && !EDITING.has(id) && (await askUnsaved()) === 'stay') return;
+  if (store.state?.dirty && EDITING.has(curView) && !EDITING.has(id)) {
+    const a = await askUnsaved();
+    if (a === 'stay') return;
+    if (a === 'discard') await discardChanges();
+  }
   go(id);
 }
 
@@ -157,12 +165,12 @@ function setMini(on) {
   win('mini', { on });
 }
 
-// Mini widget: live dot + in/out meters, Hlasivka/original, scene, soundboard, voice effects, latency, mute, expand.
+// Mini widget: live dot + in/out meters, scene, soundboard, mic effects, latency, mute, expand.
 function widget() {
   const dot = h('i', { class: 'dot' });
   const mIn = meter(), mOut = meter();
-  const ab = seg([[false, 'Hlasivka'], [true, t('Původní', 'Original')]], false, (v) => call('setBypass', { on: v }), t('Porovnání', 'Compare'));
-  const scene = h('select', { 'aria-label': t('Scéna', 'Scene'), onchange: () => loadScene(scene.value) });
+  const sceneName = h('span', { class: 'sn' });
+  const sceneBtn = h('button', { class: 'wsel', 'aria-label': t('Scéna', 'Scene'), onclick: () => pop('scene') }, sceneName, h('span', { html: ico('chevron-down', 14) }));
   const lat = h('div', { class: 'lat num' });
   const box = h('div', { class: 'popbox', role: 'menu' });
   let popKind = null;
@@ -170,17 +178,22 @@ function widget() {
     const open = popKind !== kind || !document.body.classList.contains('popopen');
     popKind = open ? kind : null;
     document.body.classList.toggle('popopen', open);
-    win('mini', { on: true, height: open ? 232 : 84 });
+    box.classList.toggle('list', kind === 'scene');
+    const rows = kind === 'scene' ? Math.min(store.state.profiles.length, 5) : 0;
+    win('mini', { on: true, height: open ? (kind === 'scene' ? 84 + 20 + rows * 42 : 232) : 84 });
     if (!open) return;
     if (kind === 'pads') {
       const list = store.state.pads || [];
       box.replaceChildren(...(list.length ? list.map((p) => h('button', { onclick: () => call('pads.play', { id: p.id }) }, ico('play', 14), p.name))
         : [h('p', { class: 'muted', style: 'grid-column:1/-1;padding:8px' }, t('Zatím žádné zvuky. Přidej je v Soundboardu.', 'No sounds yet. Add some in the Soundboard.'))]),
         h('button', { onclick: () => call('pads.stopAll') }, ico('square', 14), t('Zastavit vše', 'Stop all')));
-    } else renderFx();
+    } else if (kind === 'scene') renderScenes();
+    else renderFx();
   };
+  const renderScenes = () => box.replaceChildren(...store.state.profiles.map((p) =>
+    h('button', { 'aria-pressed': String(p.id === store.state.currentId), onclick: async () => { await loadScene(p.id); pop('scene'); } }, p.name)));
   const renderFx = () => box.replaceChildren(...quickList().map(([, name, icon, apply, active]) =>
-    h('button', { 'aria-pressed': String(active()), onclick: () => { store.edit(apply); renderFx(); } }, ico(icon, 14), name)));
+    h('button', { 'aria-pressed': String(active()), onclick: () => { store.edit(apply); hearEffects(); renderFx(); } }, ico(icon, 14), name)));
   const btn = (icon, label, fn) => h('button', { class: 'wb', 'aria-label': label, title: label, html: ico(icon, 17), onclick: fn });
   const mute = btn('mic', t('Ztlumit mikrofon', 'Mute mic'), toggleMute);
   const grip = h('div', { class: 'grip' }, h('img', { src: 'icon-64.png', alt: 'Hlasivka' }), dot);
@@ -194,15 +207,15 @@ function widget() {
   });
   store.on(() => {
     const s = store.state;
-    scene.replaceChildren(...s.profiles.map((p) => h('option', { value: p.id }, p.name)));
-    scene.value = s.currentId;
-    ab.set(!!s.settings.bypass);
+    const cur = s.profiles.find((p) => p.id === s.currentId);
+    sceneName.textContent = cur ? cur.name : '';
     mute.setAttribute('aria-pressed', String(!!s.settings.mute));
     mute.innerHTML = ico(s.settings.mute ? 'mic-off' : 'mic', 17);
+    if (popKind === 'scene') renderScenes();
   });
   const bar = h('div', { class: 'widget', role: 'toolbar', 'aria-label': 'Hlasivka widget' }, grip,
-    h('div', { class: 'lv', title: t('Vstup / výstup', 'In / out') }, mIn, mOut), ab, scene,
-    btn('layout-grid', 'Soundboard', () => pop('pads')), btn('venus', t('Změna hlasu', 'Voice changer'), () => pop('fx')),
+    h('div', { class: 'lv', title: t('Vstup / výstup', 'In / out') }, mIn, mOut), sceneBtn,
+    btn('layout-grid', 'Soundboard', () => pop('pads')), btn('wand-sparkles', t('Efekty na mikrofon', 'Mic effects'), () => pop('fx')),
     lat, h('div', { style: 'flex:1' }), mute, btn('maximize-2', t('Zpět do aplikace', 'Back to the app'), () => setMini(false)));
   // The list sits outside the bar: the bar's backdrop blur would clip a fixed child.
   return h('div', { style: 'display:contents' }, bar, box);
@@ -212,7 +225,6 @@ function widget() {
 function topBar() {
   const live1 = h('div', { class: 'live', role: 'status' }, h('i'), h('span', {}, t('Vysílání', 'On air')));
   const prof = h('select', { 'aria-label': t('Scéna', 'Scene'), style: 'min-width:170px', onchange: () => loadScene(prof.value) });
-  const ab = seg([[false, 'Hlasivka'], [true, t('Původní', 'Original')]], false, (v) => call('setBypass', { on: v }), t('Porovnání A/B', 'A/B compare'));
   const mute = h('button', { class: 'btn', id: 'muteBtn', title: t('Ztlumit mikrofon (nic se nesnímá)', 'Mute the mic (nothing is captured)'), onclick: toggleMute });
   const paintMute = () => {
     const m = store.state.settings.mute;
@@ -239,10 +251,9 @@ function topBar() {
     const s = store.state;
     prof.replaceChildren(...s.profiles.map((p) => h('option', { value: p.id }, p.name)));
     prof.value = s.currentId;
-    ab.set(!!s.settings.bypass);
     paintMute(); paintFeed();
   });
-  return h('header', { class: 'top' }, live1, prof, ab,
+  return h('header', { class: 'top' }, live1, prof,
     h('div', { class: 'tmeters full', 'aria-label': t('Úrovně', 'Levels') }, h('span', {}, t('Vstup', 'In')), mIn, h('span', {}, t('Výstup', 'Out')), mOut),
     h('div', { class: 'grow' }), lat, feed, mute);
 }

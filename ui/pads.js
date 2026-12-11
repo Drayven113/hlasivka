@@ -72,9 +72,8 @@ export default {
     });
     store.on((what) => { if (what === 'state') render(); });
     el.append(
-      h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Soundboard'), h('p', {}, t('Zvuky do mikrofonu na jedno kliknutí nebo klávesu. Instant Replay uloží posledních 30 s toho, co slyší ostatní.', 'Sounds into your mic with one click or key. Instant Replay saves the last 30 s of what others hear.'))),
+      h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Soundboard'), h('p', {}, t('Zvuky do mikrofonu na jedno kliknutí nebo klávesu.', 'Sounds into your mic with one click or key.'))),
         h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: async () => { const r = await call('replay.save'); if (r.ok) toast('info', t('Uloženo: ', 'Saved: ') + r.path.split(/[\\/]/).pop()); } }, t('Uložit posledních 30 s', 'Save last 30 s')),
           h('button', { class: 'btn', onclick: () => call('pads.stopAll') }, t('Zastavit vše', 'Stop all')))),
       h('div', { class: 'card', style: 'margin-bottom:14px;max-width:420px' }, duck),
       grid,

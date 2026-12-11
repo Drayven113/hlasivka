@@ -15,6 +15,7 @@
 // it while audio runs (never concurrently with itself; this class only calls it from the message thread).
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -22,6 +23,7 @@
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "hlas/dsp/biquad.h"
+#include "hlas/dsp/parametric_eq.h"
 
 #include <hlas/analysis/pitch_detector.h>
 #include <hlas/triple_buffer.h>
@@ -50,24 +52,34 @@ public:
         double sampleRate = 0, monitorLatencyMs = 0, broadcastLatencyMs = 0, cpuPercent = 0;
         int bufferSamples = 0, inputLatencySamples = 0, outputLatencySamples = 0, chainLatencySamples = 0;
         unsigned long long secondaryUnderruns = 0;
-        bool mediaOpen = false, chatOpen = false, voiceOpen = false;
+        bool mediaOpen = false, chatOpen = false;
     };
     struct Levels { float monitorPeakDb, broadcastPeakDb, pitchHz, pitchClarity, mediaPeakDb, chatPeakDb; };
     // Sonar-style mixer: Media and Chat are captured from virtual cables (apps play into e.g. "CABLE-A Input", Hlasivka
     // records "CABLE-A Output") and mixed into the headphones; Mic is the level of your voice in the broadcast.
     struct Mixer
     {
-        juce::String mediaDevice, chatDevice;  // capture device names, empty = channel off
-        juce::String voiceApp;  // "app:<exe>": that app's audio (e.g. an external AI voice changer) replaces the microphone
+        // Sources of a channel: capture device names (a virtual cable's output) and "app:<exe>" for one program's own audio.
+        juce::StringArray mediaSrc, chatSrc;
+        juce::StringArray mutedApps;  // routed apps whose own output is muted, so they are heard only through the mixer
         float mediaDb = 0.0f, chatDb = 0.0f, micDb = 0.0f, masterDb = 0.0f;  // -60..+6 dB
         float chatMix = 0.0f;                  // -1 = only media, 0 = both full, +1 = only chat
         bool mediaMute = false, chatMute = false, masterMute = false;
-        int mediaEq = 0;        // 0 off, 1 games (footsteps), 2 movies (dialogue), 3 music (bass)
-        int chatEq = 0;         // 0 off, 1 voice clarity
+        hlas::ChainParams::Eq masterEq, mediaEq, chatEq;  // 8-band EQ per channel (master = the whole headphone mix)
         bool shareMedia = false;  // also send Media into the virtual mic (others hear your music / game)
         float shareDb = -12.0f;
         bool duck = false;       // lower Media while you speak
         float duckDb = -12.0f;   // how far Media drops (-6..-20)
+        juce::String presetsJson;  // the user's saved EQ presets (opaque to the engine, kept with the mixer settings)
+        Mixer()
+        {
+            for (auto* e : { &masterEq, &mediaEq, &chatEq })
+            {
+                e->hpfHz = 0.0f;
+                static constexpr float f[6] = { 180.0f, 400.0f, 800.0f, 1600.0f, 3200.0f, 6400.0f };
+                for (int i = 0; i < 6; ++i) e->bands[i] = { true, f[i], 0.0f, 1.0f };
+            }
+        }
     };
 
     AudioEngine();
@@ -138,7 +150,18 @@ private:
     void toast (const char* kind, const juce::String& cs) { if (onToast) onToast (kind, cs); }
     juce::String openMain();
     void openSecondary (bool announce);
+    static constexpr int kSlots = 4;  // sources per channel
+    struct Chan
+    {
+        SecondaryInput in[kSlots];
+        juce::String name[kSlots];
+        std::atomic<bool> act[kSlots] {};
+        std::atomic<bool> any { false };
+    };
     void openCapture (SecondaryInput&, const juce::String& name, std::atomic<bool>& active, bool announce, const juce::String& label);
+    void syncChannel (Chan&, const juce::StringArray& want, bool announce, const juce::String& label);
+    void maintainChannel (Chan&, const juce::String& label);
+    void applyEq (const std::array<hlas::ChainParams::Eq, 3>&) noexcept;
     void updateMixGains();
 
     juce::AudioDeviceManager dm;
@@ -168,20 +191,18 @@ private:
     float muteCur = 1.0f, monCur = 0.0f;
     std::atomic<float> monPeak { 0.0f }, bcPeak { 0.0f }, pitchHz { 0.0f }, pitchClarity { 0.0f };
 
-    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR, vL, vR;
+    std::vector<float> rawBuf, bcBuf, monBuf, padAll, padOnly, medL, medR, chL, chR, vL, vR;  // vL/vR: scratch for summing sources and the master mix
     std::vector<float> silence;  // maxBlock zeros: the input while muted
     std::vector<float> shareBuf, shareTmp;  // Media (mono) shared into the virtual mic, per callback / per chunk
     int shareIdx = 0;
     std::atomic<float> shareG { 0.0f };
     std::atomic<float> duckG { 1.0f };  // 1 = ducking off, else the linear gain Media drops to while you speak
     float duckCur = 1.0f, duckHold = 0.0f;
-    std::atomic<int> mediaEqWant { 0 }, chatEqWant { 0 };
-    int mediaEqHave = -1, chatEqHave = -1;
-    hlas::Biquad meq[2][3], ceq[2][3];  // [L/R][stage]
-    void applyChannelEq() noexcept;
-    SecondaryInput media, chat, aiVoice;
+    hlas::ParametricEq peq[3][2];  // [master, media, chat][L/R]
+    hlas::TripleBuffer<std::array<hlas::ChainParams::Eq, 3>> eqBuf;
+    std::array<hlas::ChainParams::Eq, 3> eqTmp;
+    Chan media, chat;
     Mixer mix;
-    std::atomic<bool> mediaActive { false }, chatActive { false }, voiceActive { false };
     std::atomic<float> mediaG { 1.0f }, chatG { 1.0f }, micG { 1.0f }, masterG { 1.0f };
     float mediaCur = 1.0f, chatCur = 1.0f, micCur = 1.0f, masterCur = 1.0f;
     std::atomic<float> mediaPeak { 0.0f }, chatPeak { 0.0f };

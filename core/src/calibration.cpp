@@ -247,9 +247,10 @@ StepReport Calibrator::finishStep(CalibStep step) {
     }
     case CalibStep::Silence: {
       // Room noise wobbles and short bangs happen, so judge the sustained level (75th percentile), not the peaks.
-      const float fl = pct(f.rmsDb, 10), spread = pct(f.rmsDb, 75) - fl;
+      const float fl = pct(f.rmsDb, 10), p75 = pct(f.rmsDb, 75), spread = p75 - fl;
       r.metrics = {{"noiseFloorDb", fl}, {"spreadDb", spread}};
-      if (spread > 15.0f) return fail(L("V tichu jsem pořád slyšel hlas nebo hluk. Zkus to znovu a chvíli mlč, běžný šum místnosti nevadí.", "I kept hearing a voice or noise in the silence. Try again and stay quiet for a moment, normal room noise is fine."));
+      // A very quiet mic wobbles by many dB around the digital floor (e.g. -85 to -65), that is not noise: only judge it above -55 dB.
+      if (spread > 15.0f && p75 > -55.0f) return fail(L("V tichu jsem pořád slyšel hlas nebo hluk. Zkus to znovu a chvíli mlč, běžný šum místnosti nevadí.", "I kept hearing a voice or noise in the silence. Try again and stay quiet for a moment, normal room noise is fine."));
       r.messageCs = L("Šum v místnosti ", "Room noise ") + formatCs(fl, 0) + " dB.";
       break;
     }

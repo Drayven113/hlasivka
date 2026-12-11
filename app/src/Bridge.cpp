@@ -151,29 +151,75 @@ void Bridge::flushPending()
 namespace
 {
 int monitorSourceId (const juce::String& s) { return s == "broadcast" ? 1 : s == "auto" ? 2 : 0; }
+juce::var eqVar (const hlas::ChainParams::Eq& e)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("on", e.on); o->setProperty ("hpfHz", e.hpfHz);
+    auto shelf = [] (const hlas::ShelfParams& s) { auto* x = new juce::DynamicObject(); x->setProperty ("freq", s.freq); x->setProperty ("gainDb", s.gainDb); return juce::var (x); };
+    o->setProperty ("lowShelf", shelf (e.lowShelf)); o->setProperty ("highShelf", shelf (e.highShelf));
+    juce::Array<juce::var> bands;
+    for (auto& b : e.bands)
+    {
+        auto* x = new juce::DynamicObject();
+        x->setProperty ("on", b.on); x->setProperty ("freq", b.freq); x->setProperty ("gainDb", b.gainDb); x->setProperty ("q", b.q);
+        bands.add (juce::var (x));
+    }
+    o->setProperty ("bands", bands);
+    return juce::var (o);
+}
+void eqFrom (const juce::var& v, hlas::ChainParams::Eq& e)
+{
+    if (! v.isObject()) return;
+    auto num = [] (const juce::var& x, float d, float lo, float hi) { return x.isVoid() ? d : juce::jlimit (lo, hi, static_cast<float> (static_cast<double> (x))); };
+    if (v.hasProperty ("on")) e.on = static_cast<bool> (v["on"]);
+    e.hpfHz = num (v["hpfHz"], e.hpfHz, 0.0f, 300.0f);
+    e.lowShelf.freq = num (v["lowShelf"]["freq"], e.lowShelf.freq, 20.0f, 500.0f); e.lowShelf.gainDb = num (v["lowShelf"]["gainDb"], e.lowShelf.gainDb, -12.0f, 12.0f);
+    e.highShelf.freq = num (v["highShelf"]["freq"], e.highShelf.freq, 3000.0f, 18000.0f); e.highShelf.gainDb = num (v["highShelf"]["gainDb"], e.highShelf.gainDb, -12.0f, 12.0f);
+    if (auto* arr = v["bands"].getArray())
+        for (int i = 0; i < juce::jmin (6, arr->size()); ++i)
+        {
+            const auto& b = (*arr)[i];
+            auto& d = e.bands[i];
+            if (b.hasProperty ("on")) d.on = static_cast<bool> (b["on"]);
+            d.freq = num (b["freq"], d.freq, 20.0f, 18000.0f); d.gainDb = num (b["gainDb"], d.gainDb, -12.0f, 12.0f); d.q = num (b["q"], d.q, 0.3f, 8.0f);
+        }
+}
+juce::StringArray srcFrom (const juce::var& v)
+{
+    juce::StringArray s;
+    if (auto* arr = v.getArray()) for (auto& x : *arr) { const auto n = x.toString(); if (n.isNotEmpty() && ! s.contains (n) && s.size() < 4) s.add (n); }
+    return s;
+}
+juce::var srcVar (const juce::StringArray& s)
+{
+    juce::Array<juce::var> a;
+    for (auto& x : s) a.add (x);
+    return juce::var (a);
+}
 AudioEngine::Mixer mixerFrom (const juce::var& v, AudioEngine::Mixer m = {})
 {
     auto num = [&] (const char* k, float& f) { if (v.hasProperty (k)) f = static_cast<float> (static_cast<double> (v[k])); };
     auto flag = [&] (const char* k, bool& b) { if (v.hasProperty (k)) b = static_cast<bool> (v[k]); };
-    if (v.hasProperty ("mediaDevice")) m.mediaDevice = v["mediaDevice"].toString();
-    if (v.hasProperty ("chatDevice")) m.chatDevice = v["chatDevice"].toString();
-    if (v.hasProperty ("voiceApp")) m.voiceApp = v["voiceApp"].toString();
+    if (v.hasProperty ("mediaSrc")) m.mediaSrc = srcFrom (v["mediaSrc"]);
+    if (v.hasProperty ("chatSrc")) m.chatSrc = srcFrom (v["chatSrc"]);
+    if (v.hasProperty ("mutedApps")) m.mutedApps = srcFrom (v["mutedApps"]);
     num ("mediaDb", m.mediaDb); num ("chatDb", m.chatDb); num ("micDb", m.micDb); num ("masterDb", m.masterDb); num ("chatMix", m.chatMix);
     flag ("mediaMute", m.mediaMute); flag ("chatMute", m.chatMute); flag ("masterMute", m.masterMute);
     flag ("shareMedia", m.shareMedia); num ("shareDb", m.shareDb); flag ("duck", m.duck); num ("duckDb", m.duckDb);
-    if (v.hasProperty ("mediaEq")) m.mediaEq = static_cast<int> (v["mediaEq"]);
-    if (v.hasProperty ("chatEq")) m.chatEq = static_cast<int> (v["chatEq"]);
+    if (v.hasProperty ("presetsJson")) m.presetsJson = v["presetsJson"].toString();
+    eqFrom (v["masterEq"], m.masterEq); eqFrom (v["mediaEq"], m.mediaEq); eqFrom (v["chatEq"], m.chatEq);
     return m;
 }
 juce::var mixerVar (const AudioEngine::Mixer& m)
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("mediaDevice", m.mediaDevice); o->setProperty ("chatDevice", m.chatDevice); o->setProperty ("voiceApp", m.voiceApp);
+    o->setProperty ("mediaSrc", srcVar (m.mediaSrc)); o->setProperty ("chatSrc", srcVar (m.chatSrc)); o->setProperty ("mutedApps", srcVar (m.mutedApps));
     o->setProperty ("mediaDb", m.mediaDb); o->setProperty ("chatDb", m.chatDb); o->setProperty ("micDb", m.micDb);
     o->setProperty ("masterDb", m.masterDb); o->setProperty ("chatMix", m.chatMix);
     o->setProperty ("mediaMute", m.mediaMute); o->setProperty ("chatMute", m.chatMute); o->setProperty ("masterMute", m.masterMute);
     o->setProperty ("shareMedia", m.shareMedia); o->setProperty ("shareDb", m.shareDb); o->setProperty ("duck", m.duck); o->setProperty ("duckDb", m.duckDb);
-    o->setProperty ("mediaEq", m.mediaEq); o->setProperty ("chatEq", m.chatEq);
+    o->setProperty ("presetsJson", m.presetsJson);
+    o->setProperty ("masterEq", eqVar (m.masterEq)); o->setProperty ("mediaEq", eqVar (m.mediaEq)); o->setProperty ("chatEq", eqVar (m.chatEq));
     return juce::var (o);
 }
 } // namespace
@@ -181,6 +227,7 @@ juce::var mixerVar (const AudioEngine::Mixer& m)
 void Bridge::startEngine()
 {
     eng.setMixer (mixerFrom (settings.mixer));
+    applyMutes();
     AudioEngine::Config c;
     c.inputDevice = settings.inputDevice; c.monitorDevice = settings.monitorDevice; c.broadcastDevice = settings.broadcastDevice;
     c.inputChannel = settings.inputChannel; c.lowLatency = settings.lowLatency; c.bufferSamples = settings.bufferSamples;
@@ -196,6 +243,7 @@ void Bridge::activate (const StoredProfile& sp)
 {
     current = sp;
     dirty = false;
+    savedParamsKey = juce::JSON::toString (paramsToVar (sp.profile.params), true);
     eng.setParams (sp.profile.params);
     if (sp.noiseProfile.empty()) eng.clearNoiseProfile(); else eng.setNoiseProfile (sp.noiseProfile);
     settings.currentProfileId = sp.id;
@@ -369,10 +417,22 @@ void Bridge::emitState()
 }
 
 // ---------------------------------------------------------------- timer
+// Routed apps whose own output is muted (so the mixer is the only way to hear them). Retried every 3 s for apps that start later.
+void Bridge::applyMutes()
+{
+    std::set<std::string> want;
+    for (auto& s : eng.mixer().mutedApps)
+        if ((eng.mixer().mediaSrc.contains ("app:" + s) || eng.mixer().chatSrc.contains ("app:" + s))) want.insert (s.toStdString());
+    for (auto it = mutedApps.begin(); it != mutedApps.end();)
+        if (want.count (*it) == 0) { procloop::setMuted (*it, false); it = mutedApps.erase (it); } else ++it;
+    for (auto& e : want)
+        if (procloop::setMuted (e, true)) mutedApps.insert (e);
+}
+
 void Bridge::timerCallback()
 {
     eng.soundboard().purgeRetired();
-    if (++tick % 90 == 0) eng.maintain();
+    if (++tick % 90 == 0) { eng.maintain(); applyMutes(); }
     if (! emit) return;
     emit ("meters", metersVar());
 
@@ -551,9 +611,9 @@ void Bridge::registerMethods()
         if (! paramsFromVar (a["params"], p)) return fail ("bad_args", T ("Neplatné parametry zvuku.", "Invalid sound parameters."));
         current.profile.params = p;
         eng.setParams (p);
-        dirty = true;
+        dirty = juce::JSON::toString (paramsToVar (p), true) != savedParamsKey;
         auto o = okVar();
-        put (o, "params", paramsToVar (p)); put (o, "dirty", true);
+        put (o, "params", paramsToVar (p)); put (o, "dirty", dirty);
         return o;
     };
     sync["setBypass"] = [this] (const var& a) { bypass = getBool (a, "on", false); eng.setBypass (bypass); auto o = okVar(); put (o, "bypass", bypass); return o; };
@@ -601,6 +661,7 @@ void Bridge::registerMethods()
     {
         if (! store.saveProfile (current)) return fail ("write_failed", T ("Profil se nepodařilo uložit.", "Could not save the scene."));
         dirty = false;
+        savedParamsKey = juce::JSON::toString (paramsToVar (current.profile.params), true);
         auto o = okVar(); put (o, "profile", profileVar (current));
         return o;
     };
@@ -981,7 +1042,8 @@ void Bridge::registerMethods()
         saveSettings();
         auto o = okVar(); put (o, "mixer", settings.mixer);
         const auto in = eng.info();
-        put (o, "mediaOpen", in.mediaOpen); put (o, "chatOpen", in.chatOpen); put (o, "voiceOpen", in.voiceOpen);
+        put (o, "mediaOpen", in.mediaOpen); put (o, "chatOpen", in.chatOpen);
+        applyMutes();
         return o;
     };
 
@@ -1004,18 +1066,6 @@ void Bridge::registerMethods()
                    done (r);
                });
     };
-    // Mutes (or restores) the captured app's own output so it is only heard through Hlasivka's mixer.
-    sync["mixer.muteApp"] = [this] (const var& a)
-    {
-        const auto exe = a["exe"].toString().toStdString();
-        const bool mute = getBool (a, "mute", false);
-        if (exe.empty()) return fail ("mute_app", T ("Chybí aplikace.", "No application given."));
-        const bool found = procloop::setMuted (exe, mute);
-        if (mute && found) mutedApps.insert (exe); else mutedApps.erase (exe);
-        auto o = okVar(); put (o, "found", found);
-        return o;
-    };
-
     // ---- system integration (Windows)
     auto sysReply = [this]
     {
